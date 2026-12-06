@@ -24,10 +24,18 @@ namespace ControlCintasPLC
         private Plc? plc;
         private bool enMarcha = false; // Estado de marcha/parada
         private readonly Label[] lblEntradas;
+        private readonly Configuracion config;
 
         public Form1()
         {
             InitializeComponent();
+
+            // Valores recordados del uso anterior (o los de siempre, si no hay).
+            config = Configuracion.Cargar();
+            txtIP.Text = config.Ip;
+            txtPort.Text = config.Puerto.ToString();
+            txtDelay.Text = config.RetardoMs.ToString();
+
             // Índice = número de bit contando desde %I0.0 (0..7 = I0.x, 8..9 = I1.0..I1.1).
             lblEntradas = new[]
             {
@@ -84,7 +92,15 @@ namespace ControlCintasPLC
             {
                 // La ventana se cierra igual; no hay a quién avisarle.
             }
+
+            // Sólo se guardan los valores válidos; uno mal escrito no pisa el anterior.
+            if (IpValida(txtIP.Text)) config.Ip = txtIP.Text.Trim();
+            if (int.TryParse(txtPort.Text, out int puerto) && Configuracion.PuertoValido(puerto)) config.Puerto = puerto;
+            if (int.TryParse(txtDelay.Text, out int retardo) && Configuracion.RetardoValido(retardo)) config.RetardoMs = retardo;
+            config.Guardar(); // Si falla, la ventana se cierra igual.
         }
+
+        private static bool IpValida(string texto) => System.Net.IPAddress.TryParse(texto.Trim(), out _);
 
         private bool Conectado => plc is { IsConnected: true };
 
@@ -105,7 +121,7 @@ namespace ControlCintasPLC
 
         private void btnConectar_Click(object? sender, EventArgs e)
         {
-            if (!int.TryParse(txtPort.Text, out int puerto) || puerto <= 0 || puerto > 65535)
+            if (!int.TryParse(txtPort.Text, out int puerto) || !Configuracion.PuertoValido(puerto))
             {
                 MessageBox.Show("Ingrese un puerto válido (1 a 65535).");
                 return;
@@ -120,7 +136,13 @@ namespace ControlCintasPLC
                 if (plc.IsConnected)
                 {
                     timerLectura.Start();
-                    Avisar($"Conectado al PLC en {txtIP.Text}:{puerto}");
+
+                    // Se recuerda la IP y el puerto que funcionaron.
+                    config.Ip = txtIP.Text.Trim();
+                    config.Puerto = puerto;
+                    bool guardada = config.Guardar();
+                    Avisar($"Conectado al PLC en {txtIP.Text}:{puerto}" +
+                           (guardada ? "" : $" (no se pudo guardar la configuración en {Configuracion.Ruta})"));
                 }
             }
             catch (Exception ex)
