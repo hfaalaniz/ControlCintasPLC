@@ -34,6 +34,56 @@ namespace ControlCintasPLC
                 lblI0_0, lblI0_1, lblI0_2, lblI0_3, lblI0_4,
                 lblI0_5, lblI0_6, lblI0_7, lblI1_0, lblI1_1
             };
+            btnSensores = new[] { btnSensorCinta1, btnSensorCinta2, btnSensorCinta3 };
+            LimpiarIndicadores();
+        }
+
+        private readonly Button[] btnSensores;
+
+        /// <summary>Muestra un aviso con la hora en la línea de mensajes, sin interrumpir.</summary>
+        private void Avisar(string texto) => lblMensaje.Text = $"{DateTime.Now:HH:mm:ss}  {texto}";
+
+        private static void PintarBoton(Button boton, bool activo)
+        {
+            if (activo)
+            {
+                boton.BackColor = ColorActiva;
+            }
+            else
+            {
+                boton.BackColor = SystemColors.Control;
+                boton.UseVisualStyleBackColor = true;
+            }
+        }
+
+        /// <summary>Estado neutro: sin conexión no se muestran valores viejos como si fueran reales.</summary>
+        private void LimpiarIndicadores()
+        {
+            Label[] cintas = { lblCinta1, lblCinta2, lblCinta3 };
+            for (int i = 0; i < cintas.Length; i++) cintas[i].Text = $"Cinta {i + 1}: --";
+
+            ToolStripStatusLabel[] motores = { stCinta1, stCinta2, stCinta3 };
+            for (int i = 0; i < motores.Length; i++) motores[i].Text = $"Motor {i + 1}: --";
+
+            ToolStripStatusLabel[] rtd = { lblAI1, lblAI2, lblAI3, lblAI4 };
+            for (int i = 0; i < rtd.Length; i++) rtd[i].Text = $"RTD {i + 1}: --";
+
+            lblEmergencia.Text = "Emergencia: --";
+            foreach (Label entrada in lblEntradas) entrada.BackColor = SystemColors.Control;
+            foreach (Button sensor in btnSensores) PintarBoton(sensor, false);
+        }
+
+        private void Form1_FormClosing(object? sender, FormClosingEventArgs e)
+        {
+            timerLectura.Stop();
+            try
+            {
+                plc?.Close();
+            }
+            catch
+            {
+                // La ventana se cierra igual; no hay a quién avisarle.
+            }
         }
 
         private bool Conectado => plc is { IsConnected: true };
@@ -70,11 +120,12 @@ namespace ControlCintasPLC
                 if (plc.IsConnected)
                 {
                     timerLectura.Start();
-                    MessageBox.Show("Conectado al PLC!");
+                    Avisar($"Conectado al PLC en {txtIP.Text}:{puerto}");
                 }
             }
             catch (Exception ex)
             {
+                LimpiarIndicadores();
                 MostrarError($"No se pudo conectar con el PLC en {txtIP.Text}:{puerto}.", ex);
             }
         }
@@ -82,11 +133,12 @@ namespace ControlCintasPLC
         private void btnDesconectar_Click(object? sender, EventArgs e)
         {
             timerLectura.Stop();
+            LimpiarIndicadores();
             if (plc is null) return;
             try
             {
                 plc.Close();
-                MessageBox.Show("Desconectado del PLC!");
+                Avisar("Desconectado del PLC");
             }
             catch (Exception ex)
             {
@@ -114,6 +166,8 @@ namespace ControlCintasPLC
             {
                 // Se detiene antes del mensaje para no apilar una ventana por cada disparo.
                 timerLectura.Stop();
+                LimpiarIndicadores();
+                Avisar("Sin conexión con el PLC");
                 MostrarError("Se perdió la conexión con el PLC. La lectura se detuvo; vuelva a conectar.", ex);
             }
         }
@@ -138,6 +192,11 @@ namespace ControlCintasPLC
             {
                 bool activa = Bit(entradas[i / 8], i % 8);
                 lblEntradas[i].BackColor = activa ? ColorActiva : SystemColors.Control;
+            }
+            for (int i = 0; i < btnSensores.Length; i++)
+            {
+                var (byteSensor, bitSensor) = SensorCinta[i];
+                PintarBoton(btnSensores[i], Bit(entradas[byteSensor], bitSensor));
             }
             bool emergencia = Bit(entradas[ByteEmergencia], BitEmergencia);
             lblEmergencia.Text = $"Emergencia: {(emergencia ? "1" : "0")}";
@@ -185,7 +244,7 @@ namespace ControlCintasPLC
                     plc.WriteBit(DataType.DataBlock, DbCintas, 0, 0, true);  // Cinta1_On
                     enMarcha = true;
                     btnMarchaParada.Text = "Parada";
-                    MessageBox.Show("Arranque automático completado");
+                    Avisar("Arranque automático completado");
                 }
                 else
                 {
@@ -197,7 +256,7 @@ namespace ControlCintasPLC
                     plc.WriteBit(DataType.DataBlock, DbCintas, 0, 2, false);  // Cinta3_On
                     enMarcha = false;
                     btnMarchaParada.Text = "Marcha";
-                    MessageBox.Show("Parada automática completada");
+                    Avisar("Parada automática completada");
                 }
             }
             catch (Exception ex)
@@ -218,7 +277,7 @@ namespace ControlCintasPLC
                 int bit = numero - 1;
                 bool actual = Convert.ToBoolean(plc!.Read(DataType.DataBlock, DbCintas, 0, VarType.Bit, 1, (byte)bit));
                 plc.WriteBit(DataType.DataBlock, DbCintas, 0, bit, !actual);
-                MessageBox.Show($"Cinta{numero}_On cambiado a: {!actual}");
+                Avisar($"Cinta{numero}_On cambiado a: {!actual}");
             }
             catch (Exception ex)
             {
@@ -236,7 +295,7 @@ namespace ControlCintasPLC
             try
             {
                 plc!.WriteBit(DataType.Input, 0, ByteEmergencia, BitEmergencia, activa); // %I1.1
-                MessageBox.Show(activa ? "Emergencia activada" : "Emergencia desactivada");
+                Avisar(activa ? "Emergencia activada" : "Emergencia desactivada");
             }
             catch (Exception ex)
             {
@@ -256,7 +315,7 @@ namespace ControlCintasPLC
             {
                 bool actual = Convert.ToBoolean(plc!.Read(DataType.Input, 0, byteSensor, VarType.Bit, 1, (byte)bitSensor));
                 plc.WriteBit(DataType.Input, 0, byteSensor, bitSensor, !actual);
-                MessageBox.Show($"Sensor Cinta {numero} ({direccion}) cambiado a: {!actual}");
+                Avisar($"Sensor Cinta {numero} ({direccion}) cambiado a: {!actual}");
             }
             catch (Exception ex)
             {
@@ -283,7 +342,7 @@ namespace ControlCintasPLC
                     datos[2 * i + 1] = (byte)(valor & 0xFF);
                 }
                 plc!.WriteBytes(DataType.Output, 0, DirAnalogicas, datos);
-                MessageBox.Show("Salidas analógicas aplicadas");
+                Avisar("Salidas analógicas aplicadas");
             }
             catch (Exception ex)
             {

@@ -78,6 +78,7 @@
             lblI0_7 = new Label();
             lblI1_0 = new Label();
             lblI1_1 = new Label();
+            lblMensaje = new Label();
             grpControlCintas.SuspendLayout();
             grpConectar.SuspendLayout();
             stBar.SuspendLayout();
@@ -305,7 +306,7 @@
             // stBar
             //
             stBar.Items.AddRange(new ToolStripItem[] { stCinta1, stCinta2, stCinta3, lblAI1, lblAI2, lblAI3, lblAI4, lblEmergencia });
-            stBar.Location = new Point(0, 378);
+            stBar.Location = new Point(0, 402);
             stBar.Name = "stBar";
             stBar.Size = new Size(693, 22);
             stBar.TabIndex = 5;
@@ -361,35 +362,32 @@
             // 
             // btnSensorCinta1
             // 
-            btnSensorCinta1.BackColor = Color.OliveDrab;
             btnSensorCinta1.Location = new Point(5, 31);
             btnSensorCinta1.Name = "btnSensorCinta1";
             btnSensorCinta1.Size = new Size(63, 42);
             btnSensorCinta1.TabIndex = 0;
             btnSensorCinta1.Text = "Sensor Cinta 1";
-            btnSensorCinta1.UseVisualStyleBackColor = false;
+            btnSensorCinta1.UseVisualStyleBackColor = true;
             btnSensorCinta1.Click += btnSensorCinta1_Click;
             // 
             // btnSensorCinta2
             // 
-            btnSensorCinta2.BackColor = Color.IndianRed;
             btnSensorCinta2.Location = new Point(78, 31);
             btnSensorCinta2.Name = "btnSensorCinta2";
             btnSensorCinta2.Size = new Size(60, 42);
             btnSensorCinta2.TabIndex = 0;
             btnSensorCinta2.Text = "Sensor Cinta 2";
-            btnSensorCinta2.UseVisualStyleBackColor = false;
+            btnSensorCinta2.UseVisualStyleBackColor = true;
             btnSensorCinta2.Click += btnSensorCinta2_Click;
             // 
             // btnSensorCinta3
             // 
-            btnSensorCinta3.BackColor = Color.OliveDrab;
             btnSensorCinta3.Location = new Point(144, 31);
             btnSensorCinta3.Name = "btnSensorCinta3";
             btnSensorCinta3.Size = new Size(61, 42);
             btnSensorCinta3.TabIndex = 0;
             btnSensorCinta3.Text = "Sensor Cinta 3";
-            btnSensorCinta3.UseVisualStyleBackColor = false;
+            btnSensorCinta3.UseVisualStyleBackColor = true;
             btnSensorCinta3.Click += btnSensorCinta3_Click;
             // 
             // groupBox1
@@ -559,11 +557,21 @@
             lblI1_1.Text = "I1.1 Emergencia";
             lblI1_1.TextAlign = ContentAlignment.MiddleLeft;
             //
+            // lblMensaje
+            //
+            lblMensaje.BorderStyle = BorderStyle.Fixed3D;
+            lblMensaje.Location = new Point(12, 377);
+            lblMensaje.Name = "lblMensaje";
+            lblMensaje.Size = new Size(675, 22);
+            lblMensaje.TabIndex = 7;
+            lblMensaje.TextAlign = ContentAlignment.MiddleLeft;
+            //
             // Form1
             //
             AutoScaleDimensions = new SizeF(7F, 15F);
             AutoScaleMode = AutoScaleMode.Font;
-            ClientSize = new Size(693, 400);
+            ClientSize = new Size(693, 424);
+            Controls.Add(lblMensaje);
             Controls.Add(grpEntradas);
             Controls.Add(stBar);
             Controls.Add(grpConectar);
@@ -571,6 +579,7 @@
             Controls.Add(grpControlCintas);
             Name = "Form1";
             Text = "Control de Cintas Transportadoras con PLC";
+            FormClosing += Form1_FormClosing;
             grpControlCintas.ResumeLayout(false);
             grpControlCintas.PerformLayout();
             grpConectar.ResumeLayout(false);
@@ -638,5 +647,6 @@
         private Label lblI0_7;
         private Label lblI1_0;
         private Label lblI1_1;
+        private Label lblMensaje;
     }
 }
