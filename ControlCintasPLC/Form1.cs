@@ -1,28 +1,71 @@
-﻿using System;
-using System.Windows.Forms;
-using S7.Net;
-using System.Threading.Tasks;
+﻿using S7.Net;
 
 namespace ControlCintasPLC
 {
     public partial class Form1 : Form
     {
-        private Plc plc;
+        // Mapa de E/S según la tabla de variables del proyecto TIA "ControlCintas" (PLC_1, CPU 1214C).
+        //   %I0.0..%I0.5  Start/Stop Cinta 1..3      %I0.6, %I0.7, %I1.0  Sensor Cinta 1..3
+        //   %I1.1         Emergencia                  %Q0.0..%Q0.2         Motor Cinta 1..3
+        //   DB1.DBX0.0..0.2  Cinta1_On..Cinta3_On
+        //   %IW64..%IW70  SM 1231 AI 4xRTD            %QW64..%QW70         SM 1232 AQ4 (4-20 mA)
+        private const int DbCintas = 1;
+        private const int ByteEmergencia = 1, BitEmergencia = 1;
+        private static readonly (int Byte, int Bit)[] SensorCinta = { (0, 6), (0, 7), (1, 0) };
+        private const int DirAnalogicas = 64;
+
+        // El SM 1231 RTD entrega la temperatura como INT en décimas de grado (rango estándar).
+        // 32767 indica rebose o rotura de hilo; -32768, valor por debajo del rango.
+        private const short RtdRebose = short.MaxValue;
+        private const short RtdBajoRango = short.MinValue;
+
+        private static readonly Color ColorActiva = Color.LimeGreen;
+
+        private Plc? plc;
         private bool enMarcha = false; // Estado de marcha/parada
+        private readonly Label[] lblEntradas;
 
         public Form1()
         {
             InitializeComponent();
-            txtIP.Text = "192.168.1.11"; // IP de la CPU
-            txtPort.Text = "102"; // Puerto S7
-            txtDelay.Text = "1000"; // Delay inicial en ms (1 segundo)
+            // Índice = número de bit contando desde %I0.0 (0..7 = I0.x, 8..9 = I1.0..I1.1).
+            lblEntradas = new[]
+            {
+                lblI0_0, lblI0_1, lblI0_2, lblI0_3, lblI0_4,
+                lblI0_5, lblI0_6, lblI0_7, lblI1_0, lblI1_1
+            };
         }
 
-        private void btnConectar_Click(object sender, EventArgs e)
+        private bool Conectado => plc is { IsConnected: true };
+
+        private bool VerificarConexion()
         {
+            if (Conectado) return true;
+            MessageBox.Show("Primero conecte el PLC.");
+            return false;
+        }
+
+        private static void MostrarError(string texto, Exception ex)
+        {
+            MessageBox.Show($"{texto}\n\nDetalle: {ex.Message}", "Control de cintas",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        private static bool Bit(byte valor, int bit) => ((valor >> bit) & 1) != 0;
+
+        private void btnConectar_Click(object? sender, EventArgs e)
+        {
+            if (!int.TryParse(txtPort.Text, out int puerto) || puerto <= 0 || puerto > 65535)
+            {
+                MessageBox.Show("Ingrese un puerto válido (1 a 65535).");
+                return;
+            }
+
             try
             {
-                plc = new Plc(CpuType.S71200, txtIP.Text, int.Parse(txtPort.Text), 0, 1); // Rack 0, Slot 1
+                timerLectura.Stop();
+                plc?.Close();
+                plc = new Plc(CpuType.S71200, txtIP.Text, puerto, 0, 1); // Rack 0, Slot 1
                 plc.Open();
                 if (plc.IsConnected)
                 {
@@ -32,614 +75,220 @@ namespace ControlCintasPLC
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Error de conexión: {ex.Message}");
+                MostrarError($"No se pudo conectar con el PLC en {txtIP.Text}:{puerto}.", ex);
             }
         }
 
-        private void btnDesconectar_Click(object sender, EventArgs e)
+        private void btnDesconectar_Click(object? sender, EventArgs e)
         {
+            timerLectura.Stop();
+            if (plc is null) return;
             try
             {
-                timerLectura.Stop();
                 plc.Close();
                 MessageBox.Show("Desconectado del PLC!");
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Error al desconectar: {ex.Message}");
+                MostrarError("No se pudo cerrar la conexión con el PLC.", ex);
             }
         }
 
-        private void timerLectura_Tick(object sender, EventArgs e)
+        private void timerLectura_Tick(object? sender, EventArgs e)
         {
+            if (plc is null) return;
             try
             {
-                bool cinta1 = Convert.ToBoolean(plc.Read(DataType.DataBlock, 1, 0, VarType.Bit, 1, 0));
-                bool cinta2 = Convert.ToBoolean(plc.Read(DataType.DataBlock, 1, 0, VarType.Bit, 1, 1));
-                bool cinta3 = Convert.ToBoolean(plc.Read(DataType.DataBlock, 1, 0, VarType.Bit, 1, 2));
-                lblCinta1.Text = cinta1 ? "Encendida" : "Apagada";
-                lblCinta2.Text = cinta2 ? "Encendida" : "Apagada";
-                lblCinta3.Text = cinta3 ? "Encendida" : "Apagada";
+                // Cuatro lecturas de bloque por ciclo.
+                byte[] entradas = plc.ReadBytes(DataType.Input, 0, 0, 2);                // IB0..IB1
+                byte salidas = plc.ReadBytes(DataType.Output, 0, 0, 1)[0];               // QB0
+                byte cintas = plc.ReadBytes(DataType.DataBlock, DbCintas, 0, 1)[0];      // DB1.DBB0
+                byte[] rtd = plc.ReadBytes(DataType.Input, 0, DirAnalogicas, 8);         // IW64..IW70
 
-                bool q0_0 = Convert.ToBoolean(plc.Read(DataType.Output, 0, 0, VarType.Bit, 1));
-                bool q0_1 = Convert.ToBoolean(plc.Read(DataType.Output, 0, 1, VarType.Bit, 1));
-                bool q0_2 = Convert.ToBoolean(plc.Read(DataType.Output, 0, 2, VarType.Bit, 1));
-                stCinta1.Text = $"Q0.0 = {q0_0}";
-                stCinta2.Text = $"Q0.1 = {q0_1}";
-                stCinta3.Text = $"Q0.2 = {q0_2}";
-
-                bool i0_3 = Convert.ToBoolean(plc.Read(DataType.Input, 0, 3, VarType.Bit, 1));
-                bool i0_4 = Convert.ToBoolean(plc.Read(DataType.Input, 0, 4, VarType.Bit, 1));
-                bool i0_5 = Convert.ToBoolean(plc.Read(DataType.Input, 0, 5, VarType.Bit, 1));
-                bool i1_1 = Convert.ToBoolean(plc.Read(DataType.Input, 1, 1, VarType.Bit, 1));
-                stCinta1.Text = $"I0.3 = {i0_3}";
-                stCinta2.Text = $"I0.4 = {i0_4}";
-                stCinta3.Text = $"I0.5 = {i0_5}";
-                lblEmergencia.Text = $"I1.1 = {i1_1}";
-
-                // Leer entradas analógicas AI4 x RTD (asumiendo direcciones IW64, IW66, IW68, IW70)
-                ushort ai1 = (ushort)plc.Read(DataType.Input, 0, 64, VarType.Word, 1);
-                ushort ai2 = (ushort)plc.Read(DataType.Input, 0, 66, VarType.Word, 1);
-                ushort ai3 = (ushort)plc.Read(DataType.Input, 0, 68, VarType.Word, 1);
-                ushort ai4 = (ushort)plc.Read(DataType.Input, 0, 70, VarType.Word, 1);
-                lblAI1.Text = ai1.ToString();
-                lblAI2.Text = ai2.ToString();
-                lblAI3.Text = ai3.ToString();
-                lblAI4.Text = ai4.ToString();
+                MostrarCintas(cintas);
+                MostrarSalidas(salidas);
+                MostrarEntradas(entradas);
+                MostrarRtd(rtd);
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Error al leer: {ex.Message}");
+                // Se detiene antes del mensaje para no apilar una ventana por cada disparo.
+                timerLectura.Stop();
+                MostrarError("Se perdió la conexión con el PLC. La lectura se detuvo; vuelva a conectar.", ex);
             }
         }
 
-        private async void btnMarchaParada_Click(object sender, EventArgs e)
+        private void MostrarCintas(byte cintas)
         {
+            Label[] etiquetas = { lblCinta1, lblCinta2, lblCinta3 };
+            for (int i = 0; i < etiquetas.Length; i++)
+                etiquetas[i].Text = $"Cinta {i + 1}: {(Bit(cintas, i) ? "Encendida" : "Apagada")}";
+        }
+
+        private void MostrarSalidas(byte salidas)
+        {
+            ToolStripStatusLabel[] etiquetas = { stCinta1, stCinta2, stCinta3 };
+            for (int i = 0; i < etiquetas.Length; i++)
+                etiquetas[i].Text = $"Motor {i + 1}: {(Bit(salidas, i) ? "ON" : "OFF")}";
+        }
+
+        private void MostrarEntradas(byte[] entradas)
+        {
+            for (int i = 0; i < lblEntradas.Length; i++)
+            {
+                bool activa = Bit(entradas[i / 8], i % 8);
+                lblEntradas[i].BackColor = activa ? ColorActiva : SystemColors.Control;
+            }
+            bool emergencia = Bit(entradas[ByteEmergencia], BitEmergencia);
+            lblEmergencia.Text = $"Emergencia: {(emergencia ? "1" : "0")}";
+        }
+
+        private void MostrarRtd(byte[] rtd)
+        {
+            ToolStripStatusLabel[] etiquetas = { lblAI1, lblAI2, lblAI3, lblAI4 };
+            for (int i = 0; i < etiquetas.Length; i++)
+            {
+                short valor = (short)((rtd[2 * i] << 8) | rtd[2 * i + 1]); // S7 es big-endian
+                string texto = valor switch
+                {
+                    RtdRebose => "rotura/rebose",
+                    RtdBajoRango => "bajo rango",
+                    _ => $"{valor / 10.0:0.0} °C"
+                };
+                etiquetas[i].Text = $"RTD {i + 1}: {texto}";
+            }
+        }
+
+        private async void btnMarchaParada_Click(object? sender, EventArgs e)
+        {
+            if (!VerificarConexion()) return;
+            if (!int.TryParse(txtDelay.Text, out int delay) || delay < 0)
+            {
+                MessageBox.Show("Ingrese un retraso válido (número positivo en ms)");
+                return;
+            }
+
+            btnMarchaParada.Enabled = false;
             try
             {
-                if (!int.TryParse(txtDelay.Text, out int delay) || delay < 0)
-                {
-                    MessageBox.Show("Ingrese un retraso válido (número positivo en ms)");
-                    return;
-                }
-
                 if (!enMarcha)
                 {
-                    // Arranque: Cinta 3 → Cinta 2 → Cinta 1
-                    btnMarchaParada.Text = "Parada";
-                    enMarcha = true;
-                    plc.Write(DataType.Input, 0, 5, false); // %I0.5
-                    plc.Write(DataType.Input, 0, 4, false); // %I0.4
-                    plc.Write(DataType.Input, 0, 3, false); // %I0.3
-                    plc.Write(DataType.Input, 1, 1, false); // %I1.1
+                    // Limpia los sensores simulados. La emergencia (%I1.1) no se toca.
+                    foreach (var (byteSensor, bitSensor) in SensorCinta)
+                        plc!.WriteBit(DataType.Input, 0, byteSensor, bitSensor, false);
 
-                    plc.Write(DataType.DataBlock, 1, 0, true, 2); // Cinta3_On
+                    // Arranque: Cinta 3 → Cinta 2 → Cinta 1
+                    plc!.WriteBit(DataType.DataBlock, DbCintas, 0, 2, true); // Cinta3_On
                     await Task.Delay(delay);
-                    plc.Write(DataType.DataBlock, 1, 0, true, 1); // Cinta2_On
+                    plc.WriteBit(DataType.DataBlock, DbCintas, 0, 1, true);  // Cinta2_On
                     await Task.Delay(delay);
-                    plc.Write(DataType.DataBlock, 1, 0, true, 0); // Cinta1_On
+                    plc.WriteBit(DataType.DataBlock, DbCintas, 0, 0, true);  // Cinta1_On
+                    enMarcha = true;
+                    btnMarchaParada.Text = "Parada";
                     MessageBox.Show("Arranque automático completado");
                 }
                 else
                 {
                     // Parada: Cinta 1 → Cinta 2 → Cinta 3
-                    btnMarchaParada.Text = "Marcha";
+                    plc!.WriteBit(DataType.DataBlock, DbCintas, 0, 0, false); // Cinta1_On
+                    await Task.Delay(delay);
+                    plc.WriteBit(DataType.DataBlock, DbCintas, 0, 1, false);  // Cinta2_On
+                    await Task.Delay(delay);
+                    plc.WriteBit(DataType.DataBlock, DbCintas, 0, 2, false);  // Cinta3_On
                     enMarcha = false;
-                    plc.Write(DataType.DataBlock, 1, 0, false, 0); // Cinta1_On
-                    await Task.Delay(delay);
-                    plc.Write(DataType.DataBlock, 1, 0, false, 1); // Cinta2_On
-                    await Task.Delay(delay);
-                    plc.Write(DataType.DataBlock, 1, 0, false, 2); // Cinta3_On
+                    btnMarchaParada.Text = "Marcha";
                     MessageBox.Show("Parada automática completada");
                 }
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Error en marcha/parada: {ex.Message}");
+                MostrarError("No se pudo completar la secuencia de marcha/parada.", ex);
+            }
+            finally
+            {
+                btnMarchaParada.Enabled = true;
             }
         }
 
-        private void btnCinta1_Click(object sender, EventArgs e)
+        private void AlternarCinta(int numero)
         {
+            if (!VerificarConexion()) return;
             try
             {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.DataBlock, 1, 0, VarType.Bit, 1, 0));
-                bool newState = !currentState;
-                plc.Write(DataType.DataBlock, 1, 0, newState, 0);
-                MessageBox.Show($"Cinta1_On cambiado a: {newState}");
+                int bit = numero - 1;
+                bool actual = Convert.ToBoolean(plc!.Read(DataType.DataBlock, DbCintas, 0, VarType.Bit, 1, (byte)bit));
+                plc.WriteBit(DataType.DataBlock, DbCintas, 0, bit, !actual);
+                MessageBox.Show($"Cinta{numero}_On cambiado a: {!actual}");
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Error al escribir Cinta1: {ex.Message}");
+                MostrarError($"No se pudo cambiar Cinta{numero}_On.", ex);
             }
         }
 
-        private void btnCinta2_Click(object sender, EventArgs e)
+        private void btnCinta1_Click(object? sender, EventArgs e) => AlternarCinta(1);
+        private void btnCinta2_Click(object? sender, EventArgs e) => AlternarCinta(2);
+        private void btnCinta3_Click(object? sender, EventArgs e) => AlternarCinta(3);
+
+        private void EscribirEmergencia(bool activa)
         {
+            if (!VerificarConexion()) return;
             try
             {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.DataBlock, 1, 0, VarType.Bit, 1, 1));
-                bool newState = !currentState;
-                plc.Write(DataType.DataBlock, 1, 0, newState, 1);
-                MessageBox.Show($"Cinta2_On cambiado a: {newState}");
+                plc!.WriteBit(DataType.Input, 0, ByteEmergencia, BitEmergencia, activa); // %I1.1
+                MessageBox.Show(activa ? "Emergencia activada" : "Emergencia desactivada");
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Error al escribir Cinta2: {ex.Message}");
+                MostrarError("No se pudo escribir la emergencia (%I1.1).", ex);
             }
         }
 
-        private void btnCinta3_Click(object sender, EventArgs e)
+        private void btnEmergencia_Click(object? sender, EventArgs e) => EscribirEmergencia(true);
+        private void btnDesactivarEmergencia_Click(object? sender, EventArgs e) => EscribirEmergencia(false);
+
+        private void AlternarSensor(int numero)
         {
+            if (!VerificarConexion()) return;
+            var (byteSensor, bitSensor) = SensorCinta[numero - 1];
+            string direccion = $"%I{byteSensor}.{bitSensor}";
             try
             {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.DataBlock, 1, 0, VarType.Bit, 1, 2));
-                bool newState = !currentState;
-                plc.Write(DataType.DataBlock, 1, 0, newState, 2);
-                MessageBox.Show($"Cinta3_On cambiado a: {newState}");
+                bool actual = Convert.ToBoolean(plc!.Read(DataType.Input, 0, byteSensor, VarType.Bit, 1, (byte)bitSensor));
+                plc.WriteBit(DataType.Input, 0, byteSensor, bitSensor, !actual);
+                MessageBox.Show($"Sensor Cinta {numero} ({direccion}) cambiado a: {!actual}");
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Error al escribir Cinta3: {ex.Message}");
+                MostrarError($"No se pudo cambiar {direccion}.", ex);
             }
         }
 
-        private void btnEmergencia_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                plc.Write(DataType.Input, 1, 1, true); // Forzar %I1.1
-                MessageBox.Show("Emergencia activada");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al activar emergencia: {ex.Message}");
-            }
-        }
+        private void btnSensorCinta1_Click(object? sender, EventArgs e) => AlternarSensor(1);
+        private void btnSensorCinta2_Click(object? sender, EventArgs e) => AlternarSensor(2);
+        private void btnSensorCinta3_Click(object? sender, EventArgs e) => AlternarSensor(3);
 
-        private void btnDesactivarEmergencia_Click(object sender, EventArgs e)
+        private void btnAplicarAQ_Click(object? sender, EventArgs e)
         {
+            if (!VerificarConexion()) return;
             try
             {
-                plc.Write(DataType.Input, 1, 1, false); // Desactivar %I1.1
-                MessageBox.Show("Emergencia desactivada");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al desactivar emergencia: {ex.Message}");
-            }
-        }
-
-        private void btnSensorCinta1_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.Input, 0, 3, VarType.Bit, 1));
-                plc.Write(DataType.Input, 0, 3, !currentState); // Toggle %I0.3
-                MessageBox.Show($"Sensor Cinta1 (%I0.3) cambiado a: {!currentState}");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al cambiar %I0.3: {ex.Message}");
-            }
-        }
-
-        private void btnSensorCinta2_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.Input, 0, 4, VarType.Bit, 1));
-                plc.Write(DataType.Input, 0, 4, !currentState); // Toggle %I0.4
-                MessageBox.Show($"Sensor Cinta2 (%I0.4) cambiado a: {!currentState}");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al cambiar %I0.4: {ex.Message}");
-            }
-        }
-
-        private void btnSensorCinta3_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.Input, 0, 5, VarType.Bit, 1));
-                plc.Write(DataType.Input, 0, 5, !currentState); // Toggle %I0.5
-                MessageBox.Show($"Sensor Cinta3 (%I0.5) cambiado a: {!currentState}");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al cambiar %I0.5: {ex.Message}");
-            }
-        }
-
-        private void btnAplicarAQ_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                plc.Write(DataType.Output, 0, 64, (ushort)numericUpDownAQ1.Value); // AQ1 %QW64
-                plc.Write(DataType.Output, 0, 66, (ushort)numericUpDownAQ2.Value); // AQ2 %QW66
-                plc.Write(DataType.Output, 0, 68, (ushort)numericUpDownAQ3.Value); // AQ3 %QW68
-                plc.Write(DataType.Output, 0, 70, (ushort)numericUpDownAQ4.Value); // AQ4 %QW70
+                // %QW64..%QW70 en una sola escritura (0..27648 = 4..20 mA).
+                NumericUpDown[] controles = { numericUpDownAQ1, numericUpDownAQ2, numericUpDownAQ3, numericUpDownAQ4 };
+                byte[] datos = new byte[controles.Length * 2];
+                for (int i = 0; i < controles.Length; i++)
+                {
+                    ushort valor = (ushort)controles[i].Value;
+                    datos[2 * i] = (byte)(valor >> 8);
+                    datos[2 * i + 1] = (byte)(valor & 0xFF);
+                }
+                plc!.WriteBytes(DataType.Output, 0, DirAnalogicas, datos);
                 MessageBox.Show("Salidas analógicas aplicadas");
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Error al aplicar salidas analógicas: {ex.Message}");
+                MostrarError("No se pudieron aplicar las salidas analógicas.", ex);
             }
         }
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-/*using System;
-using System.Windows.Forms;
-using S7.Net;
-using System.Threading.Tasks;
-
-namespace ControlCintasPLC
-{
-    public partial class Form1 : Form
-    {
-        private Plc plc;
-        private bool enMarcha = false; // Estado de marcha/parada
-
-        public Form1()
-        {
-            InitializeComponent();
-            txtIP.Text = "192.168.1.11"; // Ajustar según CPU o NetToPLCSim
-            txtPort.Text = "102"; // Puerto S7
-            txtDelay.Text = "1000"; // Retardo inicial en ms (1 segundo)
-        }
-
-        private void btnConectar_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                plc = new Plc(CpuType.S71200, txtIP.Text, int.Parse(txtPort.Text), 0, 1);
-                plc.Open();
-                if (plc.IsConnected)
-                {
-                    timerLectura.Start();
-                    MessageBox.Show("Conectado al PLC!");
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error de conexión: {ex.Message}");
-            }
-        }
-
-        private void btnDesconectar_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                timerLectura.Stop();
-                plc.Close();
-                MessageBox.Show("Desconectado del PLC!");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al desconectar: {ex.Message}");
-            }
-        }
-
-        private void timerLectura_Tick(object sender, EventArgs e)
-        {
-            try
-            {
-                bool cinta1 = Convert.ToBoolean(plc.Read(DataType.DataBlock, 1, 0, VarType.Bit, 1, 0));
-                bool cinta2 = Convert.ToBoolean(plc.Read(DataType.DataBlock, 1, 0, VarType.Bit, 1, 1));
-                bool cinta3 = Convert.ToBoolean(plc.Read(DataType.DataBlock, 1, 0, VarType.Bit, 1, 2));
-                lblCinta1.Text = cinta1 ? "Encendida" : "Apagada";
-                lblCinta2.Text = cinta2 ? "Encendida" : "Apagada";
-                lblCinta3.Text = cinta3 ? "Encendida" : "Apagada";
-
-                bool q0_0 = Convert.ToBoolean(plc.Read(DataType.Output, 0, 0, VarType.Bit, 1));
-                bool q0_1 = Convert.ToBoolean(plc.Read(DataType.Output, 0, 1, VarType.Bit, 1));
-                bool q0_2 = Convert.ToBoolean(plc.Read(DataType.Output, 0, 2, VarType.Bit, 1));
-                stCinta1.Text = $"Q0.0 = {q0_0}";
-                stCinta2.Text = $"Q0.1 = {q0_1}";
-                stCinta3.Text = $"Q0.2 = {q0_2}";
-
-                bool i0_0 = Convert.ToBoolean(plc.Read(DataType.Input, 0, 0, VarType.Bit, 1));
-                bool i0_1 = Convert.ToBoolean(plc.Read(DataType.Input, 0, 1, VarType.Bit, 1));
-                bool i0_2 = Convert.ToBoolean(plc.Read(DataType.Input, 0, 2, VarType.Bit, 1));
-                bool i0_3 = Convert.ToBoolean(plc.Read(DataType.Input, 0, 3, VarType.Bit, 1));
-                bool i0_4 = Convert.ToBoolean(plc.Read(DataType.Input, 0, 4, VarType.Bit, 1));
-                bool i0_5 = Convert.ToBoolean(plc.Read(DataType.Input, 0, 5, VarType.Bit, 1));
-                bool i0_6 = Convert.ToBoolean(plc.Read(DataType.Input, 0, 6, VarType.Bit, 1));
-                bool i0_7 = Convert.ToBoolean(plc.Read(DataType.Input, 0, 7, VarType.Bit, 1));
-                bool i1_0 = Convert.ToBoolean(plc.Read(DataType.Input, 1, 0, VarType.Bit, 1));
-                bool i1_1 = Convert.ToBoolean(plc.Read(DataType.Input, 1, 1, VarType.Bit, 1));
-                lblSensorCinta1On.Text = $"I0.0 = {i0_0}";
-                lblSensorCinta1Off.Text = $"I0.1 = {i0_1}";
-                lblSensorCinta2On.Text = $"I0.2 = {i0_2}";
-                lblSensorCinta2Off.Text = $"I0.3 = {i0_3}";
-                lblSensorCinta3On.Text = $"I0.4 = {i0_4}";
-                lblSensorCinta3Off.Text = $"I0.5 = {i0_5}";
-                lblSensorCinta2Extra.Text = $"I0.6 = {i0_6}";
-                lblSensorCinta2Cinta3.Text = $"I0.7 = {i0_7}";
-                lblSensorCinta3Extra.Text = $"I1.0 = {i1_0}";
-                lblEmergencia.Text = $"I1.1 = {i1_1}";
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al leer: {ex.Message}");
-            }
-        }
-
-        private void btnCinta1_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.DataBlock, 1, 0, VarType.Bit, 1, 0));
-                bool newState = !currentState;
-                plc.Write(DataType.DataBlock, 1, 0, newState, 0);
-                MessageBox.Show($"Cinta1_On cambiado a: {newState}");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al escribir Cinta1: {ex.Message}");
-            }
-        }
-
-        private void btnCinta2_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.DataBlock, 1, 0, VarType.Bit, 1, 1));
-                bool newState = !currentState;
-                plc.Write(DataType.DataBlock, 1, 0, newState, 1);
-                MessageBox.Show($"Cinta2_On cambiado a: {newState}");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al escribir Cinta2: {ex.Message}");
-            }
-        }
-
-        private void btnCinta3_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.DataBlock, 1, 0, VarType.Bit, 1, 2));
-                bool newState = !currentState;
-                plc.Write(DataType.DataBlock, 1, 0, newState, 2);
-                MessageBox.Show($"Cinta3_On cambiado a: {newState}");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al escribir Cinta3: {ex.Message}");
-            }
-        }
-
-        private void btnEmergencia_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                plc.Write(DataType.Input, 1, 1, true);
-                MessageBox.Show("Emergencia activada");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al activar emergencia: {ex.Message}");
-            }
-        }
-
-        private void btnDesactivarEmergencia_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                plc.Write(DataType.Input, 1, 1, false);
-                MessageBox.Show("Emergencia desactivada");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al desactivar emergencia: {ex.Message}");
-            }
-        }
-
-        private async void btnMarchaParada_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                if (!int.TryParse(txtDelay.Text, out int delayMs) || delayMs < 0)
-                {
-                    MessageBox.Show("Por favor, ingrese un valor válido para el retardo (ms).");
-                    return;
-                }
-
-                if (!enMarcha)
-                {
-                    btnMarchaParada.Enabled = false;
-                    plc.Write(DataType.DataBlock, 1, 0, true, 2); // Cinta3_On
-                    await Task.Delay(delayMs);
-                    plc.Write(DataType.DataBlock, 1, 0, true, 1); // Cinta2_On
-                    await Task.Delay(delayMs);
-                    plc.Write(DataType.DataBlock, 1, 0, true, 0); // Cinta1_On
-                    enMarcha = true;
-                    btnMarchaParada.Text = "Parada";
-                    MessageBox.Show("Arranque automático completado");
-                }
-                else
-                {
-                    btnMarchaParada.Enabled = false;
-                    plc.Write(DataType.DataBlock, 1, 0, false, 0); // Cinta1_On
-                    await Task.Delay(delayMs);
-                    plc.Write(DataType.DataBlock, 1, 0, false, 1); // Cinta2_On
-                    await Task.Delay(delayMs);
-                    plc.Write(DataType.DataBlock, 1, 0, false, 2); // Cinta3_On
-                    enMarcha = false;
-                    btnMarchaParada.Text = "Marcha";
-                    MessageBox.Show("Parada automática completada");
-                }
-                btnMarchaParada.Enabled = true;
-            }
-            catch (Exception ex)
-            {
-                btnMarchaParada.Enabled = true;
-                MessageBox.Show($"Error en arranque/parada: {ex.Message}");
-            }
-        }
-
-        private void btnSensorCinta1On_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.Input, 0, 0, VarType.Bit, 1));
-                plc.Write(DataType.Input, 0, 0, !currentState);
-                MessageBox.Show($"Sensor Cinta1_On (%I0.0) cambiado a: {!currentState}");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al cambiar %I0.0: {ex.Message}");
-            }
-        }
-
-        private void btnSensorCinta1Off_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.Input, 0, 1, VarType.Bit, 1));
-                plc.Write(DataType.Input, 0, 1, !currentState);
-                MessageBox.Show($"Sensor Cinta1_Off (%I0.1) cambiado a: {!currentState}");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al cambiar %I0.1: {ex.Message}");
-            }
-        }
-
-        private void btnSensorCinta2On_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.Input, 0, 2, VarType.Bit, 1));
-                plc.Write(DataType.Input, 0, 2, !currentState);
-                MessageBox.Show($"Sensor Cinta2_On (%I0.2) cambiado a: {!currentState}");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al cambiar %I0.2: {ex.Message}");
-            }
-        }
-
-        private void btnSensorCinta2Off_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.Input, 0, 3, VarType.Bit, 1));
-                plc.Write(DataType.Input, 0, 3, !currentState);
-                MessageBox.Show($"Sensor Cinta2_Off (%I0.3) cambiado a: {!currentState}");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al cambiar %I0.3: {ex.Message}");
-            }
-        }
-
-        private void btnSensorCinta3On_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.Input, 0, 4, VarType.Bit, 1));
-                plc.Write(DataType.Input, 0, 4, !currentState);
-                MessageBox.Show($"Sensor Cinta3_On (%I0.4) cambiado a: {!currentState}");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al cambiar %I0.4: {ex.Message}");
-            }
-        }
-
-        private void btnSensorCinta3Off_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.Input, 0, 5, VarType.Bit, 1));
-                plc.Write(DataType.Input, 0, 5, !currentState);
-                MessageBox.Show($"Sensor Cinta3_Off (%I0.5) cambiado a: {!currentState}");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al cambiar %I0.5: {ex.Message}");
-            }
-        }
-
-        private void btnSensorCinta2Extra_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.Input, 0, 6, VarType.Bit, 1));
-                plc.Write(DataType.Input, 0, 6, !currentState);
-                MessageBox.Show($"Sensor Extra Cinta2 (%I0.6) cambiado a: {!currentState}");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al cambiar %I0.6: {ex.Message}");
-            }
-        }
-
-        private void btnSensorCinta2Cinta3_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.Input, 0, 7, VarType.Bit, 1));
-                plc.Write(DataType.Input, 0, 7, !currentState);
-                MessageBox.Show($"Sensor Cinta2/Cinta3 (%I0.7) cambiado a: {!currentState}");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al cambiar %I0.7: {ex.Message}");
-            }
-        }
-
-        private void btnSensorCinta3Extra_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                bool currentState = Convert.ToBoolean(plc.Read(DataType.Input, 1, 0, VarType.Bit, 1));
-                plc.Write(DataType.Input, 1, 0, !currentState);
-                MessageBox.Show($"Sensor Extra Cinta3 (%I1.0) cambiado a: {!currentState}");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al cambiar %I1.0: {ex.Message}");
-            }
-        }
-
-        private void btnActivarEntradas_Click(object sender, EventArgs e)
-        {
-            try
-            {
-                plc.Write(DataType.Input, 0, 0, true);
-                plc.Write(DataType.Input, 0, 2, true);
-                plc.Write(DataType.Input, 0, 4, true);
-                plc.Write(DataType.Input, 0, 6, true);
-                plc.Write(DataType.Input, 0, 7, true);
-                plc.Write(DataType.Input, 0, 1, false);
-                plc.Write(DataType.Input, 0, 3, false);
-                plc.Write(DataType.Input, 0, 5, false);
-                plc.Write(DataType.Input, 1, 0, false);
-                plc.Write(DataType.Input, 1, 1, false);
-                MessageBox.Show("Entradas forzadas para activar cintas");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error al forzar entradas: {ex.Message}");
-            }
-        }
-    }
-}*/

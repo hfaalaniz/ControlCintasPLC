@@ -361,3 +361,8 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# TIA Portal: índices y cachés que TIA regenera al abrir el proyecto
+ControlCintas/IM/
+ControlCintas/XRef/
+ControlCintas/Vci/

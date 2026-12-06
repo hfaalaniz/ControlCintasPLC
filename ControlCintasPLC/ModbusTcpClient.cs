@@ -1,8 +1,4 @@
-﻿using System;
-using System.Drawing;
-using System.Net.Mime;
-using System.Net.Sockets;
-using static System.Runtime.InteropServices.JavaScript.JSType;
+﻿using System.Net.Sockets;
 
 namespace ControlCintasPLC
 {

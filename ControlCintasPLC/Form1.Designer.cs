@@ -58,11 +58,6 @@
             lblAI2 = new ToolStripStatusLabel();
             lblAI3 = new ToolStripStatusLabel();
             lblAI4 = new ToolStripStatusLabel();
-            lblSensorCinta3On = new ToolStripStatusLabel();
-            lblSensorCinta3Off = new ToolStripStatusLabel();
-            lblSensorCinta2Extra = new ToolStripStatusLabel();
-            lblSensorCinta2Cinta3 = new ToolStripStatusLabel();
-            lblSensorCinta3Extra = new ToolStripStatusLabel();
             lblEmergencia = new ToolStripStatusLabel();
             btnSensorCinta1 = new Button();
             btnSensorCinta2 = new Button();
@@ -72,10 +67,22 @@
             numericUpDownAQ3 = new NumericUpDown();
             numericUpDownAQ2 = new NumericUpDown();
             numericUpDownAQ1 = new NumericUpDown();
+            grpEntradas = new GroupBox();
+            lblI0_0 = new Label();
+            lblI0_1 = new Label();
+            lblI0_2 = new Label();
+            lblI0_3 = new Label();
+            lblI0_4 = new Label();
+            lblI0_5 = new Label();
+            lblI0_6 = new Label();
+            lblI0_7 = new Label();
+            lblI1_0 = new Label();
+            lblI1_1 = new Label();
             grpControlCintas.SuspendLayout();
             grpConectar.SuspendLayout();
             stBar.SuspendLayout();
             groupBox1.SuspendLayout();
+            grpEntradas.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)numericUpDownAQ4).BeginInit();
             ((System.ComponentModel.ISupportInitialize)numericUpDownAQ3).BeginInit();
             ((System.ComponentModel.ISupportInitialize)numericUpDownAQ2).BeginInit();
@@ -165,7 +172,7 @@
             txtDelay.Name = "txtDelay";
             txtDelay.Size = new Size(48, 23);
             txtDelay.TabIndex = 2;
-            txtDelay.Text = "102";
+            txtDelay.Text = "1000";
             // 
             // label3
             // 
@@ -221,6 +228,7 @@
             btnAplicarAQ.TabIndex = 0;
             btnAplicarAQ.Text = "Aplicar AQ";
             btnAplicarAQ.UseVisualStyleBackColor = true;
+            btnAplicarAQ.Click += btnAplicarAQ_Click;
             // 
             // btnDesactivarEmergencia
             // 
@@ -291,12 +299,13 @@
             // 
             // timerLectura
             // 
+            timerLectura.Interval = 500;
             timerLectura.Tick += timerLectura_Tick;
-            // 
+            //
             // stBar
-            // 
-            stBar.Items.AddRange(new ToolStripItem[] { stCinta1, stCinta2, stCinta3, lblAI1, lblAI2, lblAI3, lblAI4, lblSensorCinta3On, lblSensorCinta3Off, lblSensorCinta2Extra, lblSensorCinta2Cinta3, lblSensorCinta3Extra, lblEmergencia });
-            stBar.Location = new Point(0, 302);
+            //
+            stBar.Items.AddRange(new ToolStripItem[] { stCinta1, stCinta2, stCinta3, lblAI1, lblAI2, lblAI3, lblAI4, lblEmergencia });
+            stBar.Location = new Point(0, 378);
             stBar.Name = "stBar";
             stBar.Size = new Size(693, 22);
             stBar.TabIndex = 5;
@@ -343,37 +352,7 @@
             lblAI4.Name = "lblAI4";
             lblAI4.Size = new Size(51, 17);
             lblAI4.Text = "Sensor 4";
-            // 
-            // lblSensorCinta3On
-            // 
-            lblSensorCinta3On.Name = "lblSensorCinta3On";
-            lblSensorCinta3On.Size = new Size(51, 17);
-            lblSensorCinta3On.Text = "Sensor 5";
-            // 
-            // lblSensorCinta3Off
-            // 
-            lblSensorCinta3Off.Name = "lblSensorCinta3Off";
-            lblSensorCinta3Off.Size = new Size(51, 17);
-            lblSensorCinta3Off.Text = "Sensor 6";
-            // 
-            // lblSensorCinta2Extra
-            // 
-            lblSensorCinta2Extra.Name = "lblSensorCinta2Extra";
-            lblSensorCinta2Extra.Size = new Size(51, 17);
-            lblSensorCinta2Extra.Text = "Sensor 7";
-            // 
-            // lblSensorCinta2Cinta3
-            // 
-            lblSensorCinta2Cinta3.Name = "lblSensorCinta2Cinta3";
-            lblSensorCinta2Cinta3.Size = new Size(51, 17);
-            lblSensorCinta2Cinta3.Text = "Sensor 8";
-            // 
-            // lblSensorCinta3Extra
-            // 
-            lblSensorCinta3Extra.Name = "lblSensorCinta3Extra";
-            lblSensorCinta3Extra.Size = new Size(51, 17);
-            lblSensorCinta3Extra.Text = "Sensor 9";
-            // 
+            //
             // lblEmergencia
             // 
             lblEmergencia.Name = "lblEmergencia";
@@ -389,6 +368,7 @@
             btnSensorCinta1.TabIndex = 0;
             btnSensorCinta1.Text = "Sensor Cinta 1";
             btnSensorCinta1.UseVisualStyleBackColor = false;
+            btnSensorCinta1.Click += btnSensorCinta1_Click;
             // 
             // btnSensorCinta2
             // 
@@ -399,6 +379,7 @@
             btnSensorCinta2.TabIndex = 0;
             btnSensorCinta2.Text = "Sensor Cinta 2";
             btnSensorCinta2.UseVisualStyleBackColor = false;
+            btnSensorCinta2.Click += btnSensorCinta2_Click;
             // 
             // btnSensorCinta3
             // 
@@ -409,6 +390,7 @@
             btnSensorCinta3.TabIndex = 0;
             btnSensorCinta3.Text = "Sensor Cinta 3";
             btnSensorCinta3.UseVisualStyleBackColor = false;
+            btnSensorCinta3.Click += btnSensorCinta3_Click;
             // 
             // groupBox1
             // 
@@ -429,6 +411,7 @@
             // numericUpDownAQ4
             // 
             numericUpDownAQ4.Location = new Point(484, 43);
+            numericUpDownAQ4.Maximum = new decimal(new int[] { 27648, 0, 0, 0 });
             numericUpDownAQ4.Name = "numericUpDownAQ4";
             numericUpDownAQ4.Size = new Size(85, 23);
             numericUpDownAQ4.TabIndex = 1;
@@ -436,6 +419,7 @@
             // numericUpDownAQ3
             // 
             numericUpDownAQ3.Location = new Point(393, 43);
+            numericUpDownAQ3.Maximum = new decimal(new int[] { 27648, 0, 0, 0 });
             numericUpDownAQ3.Name = "numericUpDownAQ3";
             numericUpDownAQ3.Size = new Size(85, 23);
             numericUpDownAQ3.TabIndex = 1;
@@ -443,6 +427,7 @@
             // numericUpDownAQ2
             // 
             numericUpDownAQ2.Location = new Point(302, 43);
+            numericUpDownAQ2.Maximum = new decimal(new int[] { 27648, 0, 0, 0 });
             numericUpDownAQ2.Name = "numericUpDownAQ2";
             numericUpDownAQ2.Size = new Size(85, 23);
             numericUpDownAQ2.TabIndex = 1;
@@ -450,15 +435,136 @@
             // numericUpDownAQ1
             // 
             numericUpDownAQ1.Location = new Point(211, 43);
+            numericUpDownAQ1.Maximum = new decimal(new int[] { 27648, 0, 0, 0 });
             numericUpDownAQ1.Name = "numericUpDownAQ1";
             numericUpDownAQ1.Size = new Size(85, 23);
             numericUpDownAQ1.TabIndex = 1;
-            // 
+            //
+            // grpEntradas
+            //
+            grpEntradas.Controls.Add(lblI0_0);
+            grpEntradas.Controls.Add(lblI0_1);
+            grpEntradas.Controls.Add(lblI0_2);
+            grpEntradas.Controls.Add(lblI0_3);
+            grpEntradas.Controls.Add(lblI0_4);
+            grpEntradas.Controls.Add(lblI0_5);
+            grpEntradas.Controls.Add(lblI0_6);
+            grpEntradas.Controls.Add(lblI0_7);
+            grpEntradas.Controls.Add(lblI1_0);
+            grpEntradas.Controls.Add(lblI1_1);
+            grpEntradas.Location = new Point(12, 294);
+            grpEntradas.Name = "grpEntradas";
+            grpEntradas.Size = new Size(675, 78);
+            grpEntradas.TabIndex = 6;
+            grpEntradas.TabStop = false;
+            grpEntradas.Text = "Entradas digitales";
+            //
+            // lblI0_0
+            //
+            lblI0_0.BorderStyle = BorderStyle.FixedSingle;
+            lblI0_0.Location = new Point(8, 22);
+            lblI0_0.Name = "lblI0_0";
+            lblI0_0.Size = new Size(127, 22);
+            lblI0_0.TabIndex = 0;
+            lblI0_0.Text = "I0.0 Start Cinta 1";
+            lblI0_0.TextAlign = ContentAlignment.MiddleLeft;
+            //
+            // lblI0_1
+            //
+            lblI0_1.BorderStyle = BorderStyle.FixedSingle;
+            lblI0_1.Location = new Point(8, 48);
+            lblI0_1.Name = "lblI0_1";
+            lblI0_1.Size = new Size(127, 22);
+            lblI0_1.TabIndex = 1;
+            lblI0_1.Text = "I0.1 Stop Cinta 1";
+            lblI0_1.TextAlign = ContentAlignment.MiddleLeft;
+            //
+            // lblI0_2
+            //
+            lblI0_2.BorderStyle = BorderStyle.FixedSingle;
+            lblI0_2.Location = new Point(141, 22);
+            lblI0_2.Name = "lblI0_2";
+            lblI0_2.Size = new Size(127, 22);
+            lblI0_2.TabIndex = 2;
+            lblI0_2.Text = "I0.2 Start Cinta 2";
+            lblI0_2.TextAlign = ContentAlignment.MiddleLeft;
+            //
+            // lblI0_3
+            //
+            lblI0_3.BorderStyle = BorderStyle.FixedSingle;
+            lblI0_3.Location = new Point(141, 48);
+            lblI0_3.Name = "lblI0_3";
+            lblI0_3.Size = new Size(127, 22);
+            lblI0_3.TabIndex = 3;
+            lblI0_3.Text = "I0.3 Stop Cinta 2";
+            lblI0_3.TextAlign = ContentAlignment.MiddleLeft;
+            //
+            // lblI0_4
+            //
+            lblI0_4.BorderStyle = BorderStyle.FixedSingle;
+            lblI0_4.Location = new Point(274, 22);
+            lblI0_4.Name = "lblI0_4";
+            lblI0_4.Size = new Size(127, 22);
+            lblI0_4.TabIndex = 4;
+            lblI0_4.Text = "I0.4 Start Cinta 3";
+            lblI0_4.TextAlign = ContentAlignment.MiddleLeft;
+            //
+            // lblI0_5
+            //
+            lblI0_5.BorderStyle = BorderStyle.FixedSingle;
+            lblI0_5.Location = new Point(274, 48);
+            lblI0_5.Name = "lblI0_5";
+            lblI0_5.Size = new Size(127, 22);
+            lblI0_5.TabIndex = 5;
+            lblI0_5.Text = "I0.5 Stop Cinta 3";
+            lblI0_5.TextAlign = ContentAlignment.MiddleLeft;
+            //
+            // lblI0_6
+            //
+            lblI0_6.BorderStyle = BorderStyle.FixedSingle;
+            lblI0_6.Location = new Point(407, 22);
+            lblI0_6.Name = "lblI0_6";
+            lblI0_6.Size = new Size(127, 22);
+            lblI0_6.TabIndex = 6;
+            lblI0_6.Text = "I0.6 Sensor Cinta 1";
+            lblI0_6.TextAlign = ContentAlignment.MiddleLeft;
+            //
+            // lblI0_7
+            //
+            lblI0_7.BorderStyle = BorderStyle.FixedSingle;
+            lblI0_7.Location = new Point(407, 48);
+            lblI0_7.Name = "lblI0_7";
+            lblI0_7.Size = new Size(127, 22);
+            lblI0_7.TabIndex = 7;
+            lblI0_7.Text = "I0.7 Sensor Cinta 2";
+            lblI0_7.TextAlign = ContentAlignment.MiddleLeft;
+            //
+            // lblI1_0
+            //
+            lblI1_0.BorderStyle = BorderStyle.FixedSingle;
+            lblI1_0.Location = new Point(540, 22);
+            lblI1_0.Name = "lblI1_0";
+            lblI1_0.Size = new Size(127, 22);
+            lblI1_0.TabIndex = 8;
+            lblI1_0.Text = "I1.0 Sensor Cinta 3";
+            lblI1_0.TextAlign = ContentAlignment.MiddleLeft;
+            //
+            // lblI1_1
+            //
+            lblI1_1.BorderStyle = BorderStyle.FixedSingle;
+            lblI1_1.Location = new Point(540, 48);
+            lblI1_1.Name = "lblI1_1";
+            lblI1_1.Size = new Size(127, 22);
+            lblI1_1.TabIndex = 9;
+            lblI1_1.Text = "I1.1 Emergencia";
+            lblI1_1.TextAlign = ContentAlignment.MiddleLeft;
+            //
             // Form1
-            // 
+            //
             AutoScaleDimensions = new SizeF(7F, 15F);
             AutoScaleMode = AutoScaleMode.Font;
-            ClientSize = new Size(693, 324);
+            ClientSize = new Size(693, 400);
+            Controls.Add(grpEntradas);
             Controls.Add(stBar);
             Controls.Add(grpConectar);
             Controls.Add(groupBox1);
@@ -472,6 +578,7 @@
             stBar.ResumeLayout(false);
             stBar.PerformLayout();
             groupBox1.ResumeLayout(false);
+            grpEntradas.ResumeLayout(false);
             ((System.ComponentModel.ISupportInitialize)numericUpDownAQ4).EndInit();
             ((System.ComponentModel.ISupportInitialize)numericUpDownAQ3).EndInit();
             ((System.ComponentModel.ISupportInitialize)numericUpDownAQ2).EndInit();
@@ -508,11 +615,6 @@
         private ToolStripStatusLabel lblAI2;
         private ToolStripStatusLabel lblAI3;
         private ToolStripStatusLabel lblAI4;
-        private ToolStripStatusLabel lblSensorCinta3On;
-        private ToolStripStatusLabel lblSensorCinta3Off;
-        private ToolStripStatusLabel lblSensorCinta2Extra;
-        private ToolStripStatusLabel lblSensorCinta2Cinta3;
-        private ToolStripStatusLabel lblSensorCinta3Extra;
         private ToolStripStatusLabel lblEmergencia;
         private Button btnSensorCinta1;
         private Button btnSensorCinta2;
@@ -525,5 +627,16 @@
         private NumericUpDown numericUpDownAQ3;
         private NumericUpDown numericUpDownAQ2;
         private NumericUpDown numericUpDownAQ1;
+        private GroupBox grpEntradas;
+        private Label lblI0_0;
+        private Label lblI0_1;
+        private Label lblI0_2;
+        private Label lblI0_3;
+        private Label lblI0_4;
+        private Label lblI0_5;
+        private Label lblI0_6;
+        private Label lblI0_7;
+        private Label lblI1_0;
+        private Label lblI1_1;
     }
 }
