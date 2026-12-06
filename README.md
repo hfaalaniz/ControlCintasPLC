@@ -111,7 +111,7 @@ Ejecuta PLCSIM, descarga programa, RUN.
 
 Inicia NetToPLCSim, conecta, crea un servidor usando las IP asignadas.
 
-Ejecuta la app C#, conecta a IP de NetToPLCSim:502 (ej. 192.168.1.11:102), el puerto 102 se asigna por defecto.
+Ejecuta la app C#, conecta a IP de NetToPLCSim:102 (ej. 192.168.1.11:102), el puerto 102 se asigna por defecto.
 
 Debes ejecutar NetToPLCSim en modo administrador para que cierre s7iexe, de lo contrario no estará disponible el puerto 102.
 
