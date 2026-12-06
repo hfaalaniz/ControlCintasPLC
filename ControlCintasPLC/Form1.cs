@@ -35,6 +35,7 @@ namespace ControlCintasPLC
             txtIP.Text = config.Ip;
             txtPort.Text = config.Puerto.ToString();
             txtDelay.Text = config.RetardoMs.ToString();
+            CompletarCamposAQ(config.SalidasAnalogicas);
 
             // Índice = número de bit contando desde %I0.0 (0..7 = I0.x, 8..9 = I1.0..I1.1).
             lblEntradas = new[]
@@ -97,6 +98,7 @@ namespace ControlCintasPLC
             if (IpValida(txtIP.Text)) config.Ip = txtIP.Text.Trim();
             if (int.TryParse(txtPort.Text, out int puerto) && Configuracion.PuertoValido(puerto)) config.Puerto = puerto;
             if (int.TryParse(txtDelay.Text, out int retardo) && Configuracion.RetardoValido(retardo)) config.RetardoMs = retardo;
+            config.SalidasAnalogicas = LeerCamposAQ(); // Los campos ya están acotados a 0..27648.
             config.Guardar(); // Si falla, la ventana se cierra igual.
         }
 
@@ -355,21 +357,38 @@ namespace ControlCintasPLC
             try
             {
                 // %QW64..%QW70 en una sola escritura (0..27648 = 4..20 mA).
-                NumericUpDown[] controles = { numericUpDownAQ1, numericUpDownAQ2, numericUpDownAQ3, numericUpDownAQ4 };
-                byte[] datos = new byte[controles.Length * 2];
-                for (int i = 0; i < controles.Length; i++)
+                int[] valores = LeerCamposAQ();
+                byte[] datos = new byte[valores.Length * 2];
+                for (int i = 0; i < valores.Length; i++)
                 {
-                    ushort valor = (ushort)controles[i].Value;
+                    ushort valor = (ushort)valores[i];
                     datos[2 * i] = (byte)(valor >> 8);
                     datos[2 * i + 1] = (byte)(valor & 0xFF);
                 }
                 plc!.WriteBytes(DataType.Output, 0, DirAnalogicas, datos);
-                Avisar("Salidas analógicas aplicadas");
+
+                // Se recuerdan los valores que se aplicaron.
+                config.SalidasAnalogicas = valores;
+                bool guardada = config.Guardar();
+                Avisar("Salidas analógicas aplicadas" +
+                       (guardada ? "" : $" (no se pudo guardar la configuración en {Configuracion.Ruta})"));
             }
             catch (Exception ex)
             {
                 MostrarError("No se pudieron aplicar las salidas analógicas.", ex);
             }
+        }
+
+        private NumericUpDown[] CamposAQ => new[] { numericUpDownAQ1, numericUpDownAQ2, numericUpDownAQ3, numericUpDownAQ4 };
+
+        private int[] LeerCamposAQ() => CamposAQ.Select(campo => (int)campo.Value).ToArray();
+
+        /// <summary>Sólo completa los campos: no escribe en el PLC.</summary>
+        private void CompletarCamposAQ(int[] valores)
+        {
+            NumericUpDown[] campos = CamposAQ;
+            for (int i = 0; i < campos.Length && i < valores.Length; i++)
+                campos[i].Value = Math.Clamp(valores[i], (int)campos[i].Minimum, (int)campos[i].Maximum);
         }
     }
 }
