@@ -98,13 +98,19 @@ Si sensor detecta atasco o fin, apaga.
 La UI se ha desarrollado en Visual Studio con .NET 9 usando la biblioteca S7netplus para la comunicacion con el PLC.
 
 ## Diseño de la UI:
-Botones para cada cinta: "Encender Cinta 1", "Apagar Cinta 1", etc.
 
-Labels o LEDs (usa PictureBox con imágenes verde/rojo) para mostrar estado (On/Off).
+- **Conectar al PLC:** dirección IP, puerto (102 por defecto) y los botones «Conectar» y «Desconectar».
+- **Envío de comandos al PLC:**
+  - Un botón por cinta («Encender Cinta 1/2/3») que invierte el bit `CintaN_On` en DB1, con el estado de cada cinta arriba.
+  - «Marcha/Parada», que arranca o detiene las tres cintas en secuencia con el retardo de la casilla «Tiempo» (en ms).
+  - «Activar Emergencia» y «Desactivar Emergencia», que escriben %I1.1.
+  - «Aplicar AQ», que escribe las cuatro salidas analógicas.
+- **Simulación:** los botones «Sensor Cinta 1/2/3» invierten %I0.6, %I0.7 y %I1.0 y se pintan de verde cuando la entrada está en 1. Al lado están los cuatro valores de las salidas analógicas (0 a 27648).
+- **Entradas digitales:** las 10 entradas con su dirección y su nombre de TIA. Se pintan de verde cuando están en 1.
+- **Línea de mensajes:** muestra con la hora el resultado de cada acción. Los errores se muestran en una ventana aparte.
+- **Barra de estado:** motores (%Q0.0 a %Q0.2), temperaturas de las 4 RTD en °C y estado de la emergencia.
 
-Un TextBox para la IP del PLC y un botón "Conectar".
-
-Un Timer para leer estados periódicamente (cada 500ms).
+Un Timer lee el PLC cada 500 ms, con cuatro lecturas de bloque por ciclo. Si se pierde la conexión, la lectura se detiene y los indicadores vuelven a «--».
 
 ## Pruebas
 Ejecuta PLCSIM, descarga programa, RUN.
@@ -119,6 +125,11 @@ Enciende/apaga, verifica estados en TIA Portal (DB1) y salidas simuladas.
 
 Código para comunicación con el PLC:
 
-Para conectar vía Ethernet (rack 0, slot 1 para S7-1200)
+Para conectar vía Ethernet (rack 0, slot 1 para S7-1200):
+
+```csharp
+plc = new Plc(CpuType.S71200, txtIP.Text, puerto, 0, 1); // Rack 0, Slot 1
+plc.Open();
+```
 
 
