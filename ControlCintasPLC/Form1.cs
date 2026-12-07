@@ -8,11 +8,12 @@ namespace ControlCintasPLC
         //   %I0.0..%I0.5  Start/Stop Cinta 1..3      %I0.6, %I0.7, %I1.0  Sensor Cinta 1..3
         //   %I1.1         Emergencia                  %Q0.0..%Q0.2         Motor Cinta 1..3
         //   DB1.DBX0.0..0.2  Cinta1_On..Cinta3_On
-        //   %IW64..%IW70  SM 1231 AI 4xRTD            %QW64..%QW70         SM 1232 AQ4 (4-20 mA)
+        //   %IW96..%IW102 SM 1231 AI 4xRTD            %QW96..%QW102        SM 1232 AQ4 (4-20 mA)
+        //   (%IW64..%IW67 son las 2 entradas analógicas propias de la CPU, no se usan)
         private const int DbCintas = 1;
         private const int ByteEmergencia = 1, BitEmergencia = 1;
         private static readonly (int Byte, int Bit)[] SensorCinta = { (0, 6), (0, 7), (1, 0) };
-        private const int DirAnalogicas = 64;
+        private const int DirAnalogicas = 96;
 
         // El SM 1231 RTD entrega la temperatura como INT en décimas de grado (rango estándar).
         // 32767 indica rebose o rotura de hilo; -32768, valor por debajo del rango.
@@ -179,7 +180,7 @@ namespace ControlCintasPLC
                 byte[] entradas = plc.ReadBytes(DataType.Input, 0, 0, 2);                // IB0..IB1
                 byte salidas = plc.ReadBytes(DataType.Output, 0, 0, 1)[0];               // QB0
                 byte cintas = plc.ReadBytes(DataType.DataBlock, DbCintas, 0, 1)[0];      // DB1.DBB0
-                byte[] rtd = plc.ReadBytes(DataType.Input, 0, DirAnalogicas, 8);         // IW64..IW70
+                byte[] rtd = plc.ReadBytes(DataType.Input, 0, DirAnalogicas, 8);         // IW96..IW102
 
                 MostrarCintas(cintas);
                 MostrarSalidas(salidas);
@@ -356,7 +357,7 @@ namespace ControlCintasPLC
             if (!VerificarConexion()) return;
             try
             {
-                // %QW64..%QW70 en una sola escritura (0..27648 = 4..20 mA).
+                // %QW96..%QW102 en una sola escritura (0..27648 = 4..20 mA).
                 int[] valores = LeerCamposAQ();
                 byte[] datos = new byte[valores.Length * 2];
                 for (int i = 0; i < valores.Length; i++)

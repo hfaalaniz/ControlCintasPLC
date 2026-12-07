@@ -74,7 +74,6 @@ Las direcciones salen de la tabla de variables del proyecto TIA `ControlCintas` 
 
 ### Notas
 
-- ⚠ La app actual todavía lee las RTD en %IW64 y escribe las AQ en %QW64, que son las direcciones de las analógicas propias de la CPU, no las de los módulos. Se corrige al adaptar la app al programa SCL.
 - Marcha enciende en el orden Cinta 3, Cinta 2, Cinta 1, con el retardo de la casilla «Tiempo» entre cada una; Parada apaga en el orden inverso. Al dar Marcha se ponen en 0 los tres sensores; la emergencia no se toca.
 - Escribir en entradas (%I) sólo tiene efecto en simulación. En un PLC real la CPU actualiza las entradas en cada ciclo y pisa lo escrito.
 - Con S7netplus, para escribir un bit hay que indicar byte y bit (`WriteBit`). La sobrecarga `Write(área, db, byte, bool)` sin número de bit escribe el byte entero.

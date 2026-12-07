@@ -18,7 +18,7 @@ namespace ControlCintasPLC
         public int Puerto { get; set; } = PuertoPorDefecto;
         public int RetardoMs { get; set; } = RetardoPorDefecto;
 
-        /// <summary>Últimos valores de %QW64..%QW70. Sólo completan los campos; nunca se escriben solos en el PLC.</summary>
+        /// <summary>Últimos valores de %QW96..%QW102. Sólo completan los campos; nunca se escriben solos en el PLC.</summary>
         public int[] SalidasAnalogicas { get; set; } = new int[CantidadAQ];
 
         private static readonly JsonSerializerOptions Opciones = new() { WriteIndented = true };
