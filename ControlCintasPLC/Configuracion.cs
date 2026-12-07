@@ -1,4 +1,6 @@
 ﻿using System.Text.Json;
+using System.Text.Json.Serialization;
+using ControlCintasPLC.Planta;
 
 namespace ControlCintasPLC
 {
@@ -21,6 +23,13 @@ namespace ControlCintasPLC
         /// <summary>Últimos valores de %QW96..%QW102. Sólo completan los campos; nunca se escriben solos en el PLC.</summary>
         public int[] SalidasAnalogicas { get; set; } = new int[CantidadAQ];
 
+        /// <summary>Cintas, temperaturas y variadores del programa SCL (DB10..DB13).</summary>
+        public ConfigPlanta Planta { get; set; } = ConfigPlanta.PorDefecto();
+
+        /// <summary>Lo que se corrigió al cargar, para avisarle al usuario. No se guarda.</summary>
+        [JsonIgnore]
+        public IReadOnlyList<string> Correcciones { get; private set; } = Array.Empty<string>();
+
         private static readonly JsonSerializerOptions Opciones = new() { WriteIndented = true };
 
         public static string Carpeta { get; } =
@@ -36,13 +45,16 @@ namespace ControlCintasPLC
         /// Lee la configuración guardada. Si el archivo no existe, no se puede leer
         /// o trae valores inválidos, se usan los valores por defecto (campo por campo).
         /// </summary>
-        public static Configuracion Cargar()
+        public static Configuracion Cargar() => Cargar(Ruta);
+
+        /// <summary>Igual que <see cref="Cargar()"/>, desde otro archivo (lo usan las pruebas).</summary>
+        public static Configuracion Cargar(string ruta)
         {
             var porDefecto = new Configuracion();
             try
             {
-                if (!File.Exists(Ruta)) return porDefecto;
-                var leida = JsonSerializer.Deserialize<Configuracion>(File.ReadAllText(Ruta));
+                if (!File.Exists(ruta)) return porDefecto;
+                var leida = JsonSerializer.Deserialize<Configuracion>(File.ReadAllText(ruta));
                 if (leida is null) return porDefecto;
 
                 if (string.IsNullOrWhiteSpace(leida.Ip)) leida.Ip = IpPorDefecto;
@@ -57,6 +69,10 @@ namespace ControlCintasPLC
                     for (int i = 0; i < CantidadAQ; i++)
                         if (!AQValida(leida.SalidasAnalogicas[i])) leida.SalidasAnalogicas[i] = 0;
                 }
+
+                // Un config.json anterior a la planta escalable no trae esta parte.
+                leida.Planta ??= ConfigPlanta.PorDefecto();
+                leida.Correcciones = leida.Planta.Normalizar();
                 return leida;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
@@ -66,12 +82,15 @@ namespace ControlCintasPLC
         }
 
         /// <summary>Escribe la configuración. Devuelve false si no se pudo.</summary>
-        public bool Guardar()
+        public bool Guardar() => Guardar(Ruta);
+
+        /// <summary>Igual que <see cref="Guardar()"/>, en otro archivo (lo usan las pruebas).</summary>
+        public bool Guardar(string ruta)
         {
             try
             {
-                Directory.CreateDirectory(Carpeta);
-                File.WriteAllText(Ruta, JsonSerializer.Serialize(this, Opciones));
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(ruta))!);
+                File.WriteAllText(ruta, JsonSerializer.Serialize(this, Opciones));
                 return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
