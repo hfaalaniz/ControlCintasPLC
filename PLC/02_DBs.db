@@ -1,0 +1,87 @@
+// =============================================================================
+//  ControlCintasPLC - Bloques de datos de intercambio con la app
+//  Acceso NO optimizado: S7netplus lee por dirección absoluta.
+//  Números de DB: DB_General = DB10, DB_Cintas = DB11, DB_Temperaturas = DB12,
+//  DB_Variadores = DB13 (asignarlos al generar los bloques).
+//  Capacidad: 16 elementos de cada tipo. Para más, subir los Array[1..16] aquí,
+//  en 04_Planta.scl y en la app.
+//  Valores iniciales: 3 cintas, 3 temperaturas y 3 variadores.
+// =============================================================================
+
+DATA_BLOCK "DB_General"          // DB10 (10 bytes)
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+NON_RETAIN
+   VAR
+      Emergencia : Bool;           // (0.0) PLC -> HMI: emergencia activa (I1.1 o HMI)
+      CmdEmergenciaHMI : Bool;     // (0.1) HMI -> PLC: emergencia desde la app
+      CmdResetGeneral : Bool;      // (0.2) HMI -> PLC: rearma todas las cintas (el PLC lo borra)
+      SimulacionActiva : Bool;     // (0.3) HMI -> PLC: usar los bits Sim* en lugar de las entradas
+      SecuenciaActiva : Bool;      // (0.4) PLC -> HMI: línea arrancada por secuencia
+      CmdMarchaSecuencia : Bool;   // (0.5) HMI -> PLC (el PLC lo borra)
+      CmdParadaSecuencia : Bool;   // (0.6) HMI -> PLC (el PLC lo borra)
+      RetardoSecuencia_ms : DInt;  // (2)   HMI -> PLC
+      NumCintas : Int;             // (6)   HMI -> PLC: cintas en uso (1..16)
+      PasoSecuencia : Int;         // (8)   PLC -> HMI: cinta que está arrancando o parando
+   END_VAR
+BEGIN
+   RetardoSecuencia_ms := 1000;
+   NumCintas := 3;
+END_DATA_BLOCK
+
+DATA_BLOCK "DB_Cintas"           // DB11 (16 x 8 = 128 bytes)
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+NON_RETAIN
+   VAR
+      Cinta : Array[1..16] of "UDT_Cinta";
+   END_VAR
+BEGIN
+   Cinta[1].Habilitada := TRUE;
+   Cinta[1].TiempoAtasco_s := 10;
+   Cinta[2].Habilitada := TRUE;
+   Cinta[2].TiempoAtasco_s := 10;
+   Cinta[3].Habilitada := TRUE;
+   Cinta[3].TiempoAtasco_s := 10;
+END_DATA_BLOCK
+
+DATA_BLOCK "DB_Temperaturas"     // DB12 (16 x 18 = 288 bytes)
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+NON_RETAIN
+   VAR
+      Sensor : Array[1..16] of "UDT_Temperatura";
+   END_VAR
+BEGIN
+   Sensor[1].Habilitado := TRUE;
+   Sensor[1].LimiteAviso := 70.0;
+   Sensor[1].LimiteDisparo := 85.0;
+   Sensor[1].CintaAsociada := 1;
+   Sensor[2].Habilitado := TRUE;
+   Sensor[2].LimiteAviso := 70.0;
+   Sensor[2].LimiteDisparo := 85.0;
+   Sensor[2].CintaAsociada := 2;
+   Sensor[3].Habilitado := TRUE;
+   Sensor[3].LimiteAviso := 70.0;
+   Sensor[3].LimiteDisparo := 85.0;
+   Sensor[3].CintaAsociada := 3;
+END_DATA_BLOCK
+
+DATA_BLOCK "DB_Variadores"       // DB13 (16 x 18 = 288 bytes)
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+NON_RETAIN
+   VAR
+      Variador : Array[1..16] of "UDT_Variador";
+   END_VAR
+BEGIN
+   Variador[1].SetpointHz := 50.0;
+   Variador[1].FrecMaxHz := 50.0;
+   Variador[1].Rampa_s := 5.0;
+   Variador[2].SetpointHz := 50.0;
+   Variador[2].FrecMaxHz := 50.0;
+   Variador[2].Rampa_s := 5.0;
+   Variador[3].SetpointHz := 50.0;
+   Variador[3].FrecMaxHz := 50.0;
+   Variador[3].Rampa_s := 5.0;
+END_DATA_BLOCK

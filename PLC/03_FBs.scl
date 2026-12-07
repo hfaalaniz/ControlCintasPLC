@@ -1,0 +1,299 @@
+// =============================================================================
+//  ControlCintasPLC - Bloques de función (SCL) para S7-1200 FW >= 4.2 / TIA V16
+//  Orden de importación: 01_UDTs.udt, 02_DBs.db, 03_FBs.scl, 04_Planta.scl
+// =============================================================================
+
+// ------------------------------------------------------------------ FB_Cinta
+FUNCTION_BLOCK "FB_Cinta"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT
+      I_Start : Bool;          // pulsador Start NA (1 = pulsado)
+      I_Stop : Bool;           // pulsador Stop NA (1 = pulsado)
+      I_SensorEntrada : Bool;
+      I_SensorSalida : Bool;
+      I_TermicoOK : Bool;      // contacto del guardamotor (TRUE = OK)
+      Permiso : Bool;          // cinta de aguas abajo en marcha
+      ParoExterno : Bool;      // emergencia o cinta fuera de las que están en uso
+      DisparoTemp : Bool;      // disparo de una temperatura asociada
+      FalloVariador : Bool;    // fallo del variador de esta cinta
+      Simulacion : Bool;
+   END_VAR
+   VAR_OUTPUT
+      Q_Motor : Bool;
+   END_VAR
+   VAR_IN_OUT
+      Datos : "UDT_Cinta";
+   END_VAR
+   VAR
+      tonAtasco : TON_TIME;
+      rtSalida : R_TRIG;
+      rtStart : R_TRIG;
+   END_VAR
+
+BEGIN
+   // Sensores reales o simulados desde la app
+   IF #Simulacion THEN
+      #Datos.SensorEntrada := #Datos.SimSensorEntrada;
+      #Datos.SensorSalida := #Datos.SimSensorSalida;
+   ELSE
+      #Datos.SensorEntrada := #I_SensorEntrada;
+      #Datos.SensorSalida := #I_SensorSalida;
+   END_IF;
+   #Datos.Permiso := #Permiso;
+   #Datos.Termico := NOT #I_TermicoOK;
+   #Datos.BotonStart := #I_Start;
+   #Datos.BotonStop := #I_Stop;
+
+   // Pulsadores: el flanco de Start da la orden; Stop la quita y tiene prioridad
+   #rtStart(CLK := #I_Start);
+   IF #rtStart.Q THEN
+      #Datos.CmdOn := TRUE;
+   END_IF;
+   IF #I_Stop THEN
+      #Datos.CmdOn := FALSE;
+   END_IF;
+
+   // Atasco: sensor ocupado más del tiempo configurado con la cinta en marcha
+   #tonAtasco(IN := #Datos.Running AND #Datos.SensorSalida AND #Datos.TiempoAtasco_s > 0,
+              PT := DINT_TO_TIME(INT_TO_DINT(#Datos.TiempoAtasco_s) * 1000));
+   IF #tonAtasco.Q THEN
+      #Datos.Atasco := TRUE;
+   END_IF;
+
+   // Fallo enclavado
+   IF #Datos.Termico OR #Datos.Atasco OR #DisparoTemp OR #FalloVariador THEN
+      #Datos.Fault := TRUE;
+   END_IF;
+
+   // Rearme: sólo si la causa desapareció
+   IF #Datos.CmdReset THEN
+      IF NOT #Datos.SensorSalida THEN
+         #Datos.Atasco := FALSE;
+      END_IF;
+      IF NOT (#Datos.Termico OR #Datos.Atasco OR #DisparoTemp OR #FalloVariador) THEN
+         #Datos.Fault := FALSE;
+      END_IF;
+      #Datos.CmdReset := FALSE;
+   END_IF;
+
+   // Un fallo o un paro externo anulan la orden: hace falta una orden nueva
+   IF #Datos.Fault OR #ParoExterno THEN
+      #Datos.CmdOn := FALSE;
+   END_IF;
+
+   #Datos.Running := #Datos.CmdOn AND #Permiso AND NOT #Datos.Fault AND NOT #ParoExterno;
+   #Q_Motor := #Datos.Running;
+
+   // Contador de piezas (flanco de subida del sensor)
+   #rtSalida(CLK := #Datos.SensorSalida);
+   IF #rtSalida.Q THEN
+      #Datos.Contador := #Datos.Contador + 1;
+   END_IF;
+END_FUNCTION_BLOCK
+
+// ------------------------------------------------------------ FB_Temperatura
+FUNCTION_BLOCK "FB_Temperatura"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT
+      Raw : Int;                  // SM 1231 RTD, rango estándar: décimas de °C
+      Simulacion : Bool;          // usar Datos.SimRaw en lugar de la entrada
+      Histeresis : Real := 2.0;   // °C
+   END_VAR
+   VAR_IN_OUT
+      Datos : "UDT_Temperatura";
+   END_VAR
+
+BEGIN
+   IF #Simulacion THEN
+      #Datos.Raw := #Datos.SimRaw;
+   ELSE
+      #Datos.Raw := #Raw;
+   END_IF;
+
+   IF NOT #Datos.Habilitado THEN
+      #Datos.Aviso := FALSE;
+      #Datos.Disparo := FALSE;
+      #Datos.RoturaSensor := FALSE;
+      RETURN;
+   END_IF;
+
+   // 32767 = rebose o rotura de hilo, -32768 = bajo rango
+   #Datos.RoturaSensor := (#Datos.Raw = 32767) OR (#Datos.Raw = -32768);
+   IF #Datos.RoturaSensor THEN
+      #Datos.Disparo := TRUE;     // seguridad positiva: sensor roto = disparo
+      RETURN;
+   END_IF;
+
+   #Datos.Valor := INT_TO_REAL(#Datos.Raw) / 10.0;
+
+   IF #Datos.Valor >= #Datos.LimiteAviso THEN
+      #Datos.Aviso := TRUE;
+   ELSIF #Datos.Valor < #Datos.LimiteAviso - #Histeresis THEN
+      #Datos.Aviso := FALSE;
+   END_IF;
+
+   IF #Datos.Valor >= #Datos.LimiteDisparo THEN
+      #Datos.Disparo := TRUE;
+   ELSIF #Datos.Valor < #Datos.LimiteDisparo - #Histeresis THEN
+      #Datos.Disparo := FALSE;
+   END_IF;
+END_FUNCTION_BLOCK
+
+// --------------------------------------------------------------- FB_Variador
+//  Variador cableado: la marcha es la salida del motor de su cinta (Run),
+//  Q_Rev selecciona el sentido y AQ_Setpoint da la consigna (0..27648 = 4..20 mA).
+//  El variador tiene que estar configurado en modo «marcha + sentido»
+//  (no «FWD/REV», donde la entrada de sentido arrancaría el motor).
+//  Sin realimentación analógica: la frecuencia se estima con la rampa
+//  configurada, que debe ser igual a la del variador. El sentido se cambia
+//  sólo cuando la estimación llegó a 0 Hz con la marcha quitada.
+FUNCTION_BLOCK "FB_Variador"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT
+      Run : Bool;                 // motor de la cinta asociada en marcha
+      Fallo : Bool;               // entrada de fallo (o fallo simulado)
+   END_VAR
+   VAR_OUTPUT
+      Q_Rev : Bool;
+      AQ_Setpoint : Int;          // 0..27648
+   END_VAR
+   VAR_IN_OUT
+      Datos : "UDT_Variador";
+   END_VAR
+   VAR
+      memRuntime : LReal;
+      hzEstimado : Real;
+   END_VAR
+   VAR_TEMP
+      segundos : Real;          // tiempo desde el ciclo anterior
+      objetivo : Real;
+      paso : Real;
+   END_VAR
+
+BEGIN
+   #segundos := LREAL_TO_REAL(RUNTIME(#memRuntime));
+   IF #segundos < 0.0 OR #segundos > 1.0 THEN
+      #segundos := 0.0;
+   END_IF;
+
+   IF #Datos.FrecMaxHz <= 0.0 THEN
+      #Datos.FrecMaxHz := 50.0;
+   END_IF;
+
+   #Datos.Fault := #Fallo;
+
+   // Estimación de la frecuencia con la rampa del variador
+   IF #Run THEN
+      #objetivo := LIMIT(MN := 0.0, IN := #Datos.SetpointHz, MX := #Datos.FrecMaxHz);
+   ELSE
+      #objetivo := 0.0;
+   END_IF;
+   #paso := #Datos.FrecMaxHz / MAX(IN1 := #Datos.Rampa_s, IN2 := 0.1) * #segundos;
+   IF #hzEstimado < #objetivo THEN
+      #hzEstimado := MIN(IN1 := #hzEstimado + #paso, IN2 := #objetivo);
+   ELSE
+      #hzEstimado := MAX(IN1 := #hzEstimado - #paso, IN2 := #objetivo);
+   END_IF;
+
+   // Sentido: se aplica sólo con el variador parado
+   IF NOT #Run AND #hzEstimado <= 0.0 THEN
+      #Datos.SentidoInverso := #Datos.CmdReverse;
+   END_IF;
+
+   #Q_Rev := #Run AND #Datos.SentidoInverso;
+   #AQ_Setpoint := REAL_TO_INT(LIMIT(MN := 0.0, IN := #Datos.SetpointHz, MX := #Datos.FrecMaxHz)
+                               / #Datos.FrecMaxHz * 27648.0);
+
+   #Datos.ActualHz := #hzEstimado;
+   #Datos.Running := #Run OR #hzEstimado > 0.0;
+END_FUNCTION_BLOCK
+
+// -------------------------------------------------------------- FB_Secuencia
+//  Arranque de aguas abajo a aguas arriba (N..1), parada 1..N, con retardo.
+FUNCTION_BLOCK "FB_Secuencia"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT
+      Emergencia : Bool;
+   END_VAR
+   VAR
+      tonPaso : TON_TIME;
+      estado : Int;               // 0 reposo, 1 arrancando, 2 parando
+      idx : Int;
+      esperando : Bool;
+   END_VAR
+   VAR_TEMP
+      n : Int;
+      retardo : Time;
+   END_VAR
+
+BEGIN
+   #n := LIMIT(MN := 1, IN := "DB_General".NumCintas, MX := 16);
+   #retardo := DINT_TO_TIME(MAX(IN1 := "DB_General".RetardoSecuencia_ms, IN2 := 0));
+
+   IF #Emergencia THEN
+      #estado := 0;
+      #esperando := FALSE;
+      "DB_General".SecuenciaActiva := FALSE;
+      "DB_General".CmdMarchaSecuencia := FALSE;
+      "DB_General".CmdParadaSecuencia := FALSE;
+   END_IF;
+
+   IF "DB_General".CmdMarchaSecuencia THEN
+      "DB_General".CmdMarchaSecuencia := FALSE;
+      #estado := 1;
+      #idx := #n;
+      #tonPaso(IN := FALSE, PT := #retardo);
+   END_IF;
+
+   IF "DB_General".CmdParadaSecuencia THEN
+      "DB_General".CmdParadaSecuencia := FALSE;
+      #estado := 2;
+      #idx := 1;
+      #esperando := FALSE;
+      #tonPaso(IN := FALSE, PT := #retardo);
+   END_IF;
+
+   CASE #estado OF
+      1:  // Arranque
+         IF #idx < 1 THEN
+            #estado := 0;
+            "DB_General".SecuenciaActiva := TRUE;
+         ELSIF NOT "DB_Cintas".Cinta[#idx].Habilitada THEN
+            #idx := #idx - 1;
+         ELSE
+            "DB_Cintas".Cinta[#idx].CmdOn := TRUE;
+            #tonPaso(IN := TRUE, PT := #retardo);
+            IF #tonPaso.Q THEN
+               #tonPaso(IN := FALSE, PT := #retardo);
+               #idx := #idx - 1;
+            END_IF;
+         END_IF;
+
+      2:  // Parada
+         IF #idx > #n THEN
+            #estado := 0;
+            "DB_General".SecuenciaActiva := FALSE;
+         ELSIF NOT #esperando AND NOT "DB_Cintas".Cinta[#idx].CmdOn THEN
+            #idx := #idx + 1;                 // ya parada: la siguiente sin esperar
+         ELSE
+            "DB_Cintas".Cinta[#idx].CmdOn := FALSE;
+            #esperando := TRUE;
+            #tonPaso(IN := TRUE, PT := #retardo);
+            IF #tonPaso.Q THEN
+               #tonPaso(IN := FALSE, PT := #retardo);
+               #esperando := FALSE;
+               #idx := #idx + 1;
+            END_IF;
+         END_IF;
+   END_CASE;
+
+   IF #estado = 0 THEN
+      "DB_General".PasoSecuencia := 0;
+   ELSE
+      "DB_General".PasoSecuencia := #idx;
+   END_IF;
+END_FUNCTION_BLOCK

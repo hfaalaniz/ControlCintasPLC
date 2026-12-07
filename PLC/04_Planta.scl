@@ -1,0 +1,229 @@
+// =============================================================================
+//  ControlCintasPLC - Imagen de E/S, lógica de planta y OB1
+//  FC_Entradas y FC_Salidas son el ÚNICO lugar con direcciones físicas.
+//  Sumar una cinta, un sensor o un variador = cablearlo aquí y darlo de alta
+//  en la configuración de la app.
+//
+//  Equipo: CPU 1214C DC/DC/DC + SM 1231 AI 4xRTD (IW96..IW102)
+//          + SM 1232 AQ4 (QW96..QW102, 4-20 mA)
+//          (IW64..IW67 son las 2 entradas analógicas propias de la CPU)
+//
+//  Mapa actual (3 cintas, 3 temperaturas, 3 variadores):
+//    Cinta n      Start  Stop   Sensor  Motor/marcha VFD  Sentido VFD  Fallo VFD  Consigna VFD  RTD
+//    1            I0.0   I0.1   I0.6    Q0.0              Q0.3         I1.2       QW96          IW96
+//    2            I0.2   I0.3   I0.7    Q0.1              Q0.4         I1.3       QW98          IW98
+//    3            I0.4   I0.5   I1.0    Q0.2              Q0.5         I1.4       QW100         IW100
+//    Emergencia: I1.1 (1 = emergencia).
+//    Libres: I1.5, Q0.6, Q0.7, Q1.0, Q1.1, IW102 (RTD 4), QW102 (AQ 4).
+// =============================================================================
+
+DATA_BLOCK "DB_IO"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+   VAR
+      Emergencia : Bool;                        // TRUE = emergencia
+      // Cintas
+      CintaStart : Array[1..16] of Bool;
+      CintaStop : Array[1..16] of Bool;
+      CintaSensorEntrada : Array[1..16] of Bool;
+      CintaSensorSalida : Array[1..16] of Bool;
+      CintaTermicoOK : Array[1..16] of Bool;
+      CintaMotor : Array[1..16] of Bool;
+      // Temperaturas (SM 1231 RTD)
+      TempRaw : Array[1..16] of Int;
+      // Variadores
+      VfdCinta : Array[1..16] of Int;           // cinta cuyo motor da la marcha (0 = sin cablear)
+      VfdFault : Array[1..16] of Bool;
+      VfdRev : Array[1..16] of Bool;
+      VfdAQ : Array[1..16] of Int;
+   END_VAR
+BEGIN
+END_DATA_BLOCK
+
+// ------------------------------------------------------------- FC_Entradas
+FUNCTION "FC_Entradas" : Void
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_TEMP
+      i : Int;
+   END_VAR
+
+BEGIN
+   // Valores por defecto para lo que no está cableado
+   FOR #i := 1 TO 16 DO
+      "DB_IO".CintaTermicoOK[#i] := TRUE;   // sin guardamotor cableado
+      "DB_IO".VfdCinta[#i] := 0;
+   END_FOR;
+
+   "DB_IO".Emergencia := %I1.1;
+
+   // --- Cintas 1..3
+   "DB_IO".CintaStart[1] := %I0.0;
+   "DB_IO".CintaStop[1] := %I0.1;
+   "DB_IO".CintaStart[2] := %I0.2;
+   "DB_IO".CintaStop[2] := %I0.3;
+   "DB_IO".CintaStart[3] := %I0.4;
+   "DB_IO".CintaStop[3] := %I0.5;
+   "DB_IO".CintaSensorSalida[1] := %I0.6;
+   "DB_IO".CintaSensorSalida[2] := %I0.7;
+   "DB_IO".CintaSensorSalida[3] := %I1.0;
+
+   // --- Temperaturas 1..3 (SM 1231 RTD)
+   "DB_IO".TempRaw[1] := WORD_TO_INT(%IW96);
+   "DB_IO".TempRaw[2] := WORD_TO_INT(%IW98);
+   "DB_IO".TempRaw[3] := WORD_TO_INT(%IW100);
+
+   // --- Variadores 1..3: la marcha es el motor de su cinta
+   "DB_IO".VfdCinta[1] := 1;
+   "DB_IO".VfdCinta[2] := 2;
+   "DB_IO".VfdCinta[3] := 3;
+   "DB_IO".VfdFault[1] := %I1.2;
+   "DB_IO".VfdFault[2] := %I1.3;
+   "DB_IO".VfdFault[3] := %I1.4;
+END_FUNCTION
+
+// -------------------------------------------------------------- FC_Salidas
+FUNCTION "FC_Salidas" : Void
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+BEGIN
+   // --- Motores de las cintas (y marcha de su variador)
+   %Q0.0 := "DB_IO".CintaMotor[1];
+   %Q0.1 := "DB_IO".CintaMotor[2];
+   %Q0.2 := "DB_IO".CintaMotor[3];
+
+   // --- Variadores: sentido de giro y consigna 4-20 mA
+   %Q0.3 := "DB_IO".VfdRev[1];
+   %Q0.4 := "DB_IO".VfdRev[2];
+   %Q0.5 := "DB_IO".VfdRev[3];
+   %QW96 := INT_TO_WORD("DB_IO".VfdAQ[1]);
+   %QW98 := INT_TO_WORD("DB_IO".VfdAQ[2]);
+   %QW100 := INT_TO_WORD("DB_IO".VfdAQ[3]);
+END_FUNCTION
+
+// ---------------------------------------------------------------- FB_Planta
+FUNCTION_BLOCK "FB_Planta"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR
+      fbCinta : Array[1..16] of "FB_Cinta";
+      fbTemp : Array[1..16] of "FB_Temperatura";
+      fbVfd : Array[1..16] of "FB_Variador";
+      fbSecuencia : "FB_Secuencia";
+   END_VAR
+   VAR_TEMP
+      i : Int;
+      c : Int;
+      n : Int;
+      permiso : Bool;
+      emergencia : Bool;
+      sim : Bool;
+      disparoTemp : Array[1..16] of Bool;   // por cinta
+      falloVfdCinta : Array[1..16] of Bool; // por cinta
+      falloVfd : Array[1..16] of Bool;      // por variador
+   END_VAR
+
+BEGIN
+   #n := LIMIT(MN := 1, IN := "DB_General".NumCintas, MX := 16);
+   #sim := "DB_General".SimulacionActiva;
+   #emergencia := "DB_IO".Emergencia OR "DB_General".CmdEmergenciaHMI;
+   "DB_General".Emergencia := #emergencia;
+
+   // --- Rearme general
+   IF "DB_General".CmdResetGeneral THEN
+      FOR #i := 1 TO 16 DO
+         "DB_Cintas".Cinta[#i].CmdReset := TRUE;
+      END_FOR;
+      "DB_General".CmdResetGeneral := FALSE;
+   END_IF;
+
+   FOR #i := 1 TO 16 DO
+      #disparoTemp[#i] := FALSE;
+      #falloVfdCinta[#i] := FALSE;
+   END_FOR;
+
+   // --- Temperaturas: disparo de la cinta asociada
+   FOR #i := 1 TO 16 DO
+      #fbTemp[#i](Raw := "DB_IO".TempRaw[#i],
+                  Simulacion := #sim,
+                  Datos := "DB_Temperaturas".Sensor[#i]);
+      #c := USINT_TO_INT("DB_Temperaturas".Sensor[#i].CintaAsociada);
+      IF #c >= 1 AND #c <= 16 AND "DB_Temperaturas".Sensor[#i].Disparo THEN
+         #disparoTemp[#c] := TRUE;
+      END_IF;
+   END_FOR;
+
+   // --- Fallo de los variadores: detiene su cinta en este mismo ciclo
+   FOR #i := 1 TO 16 DO
+      #c := "DB_IO".VfdCinta[#i];
+      "DB_Variadores".Variador[#i].CintaAsociada := INT_TO_USINT(#c);
+      IF #sim THEN
+         #falloVfd[#i] := "DB_Variadores".Variador[#i].SimFallo;
+      ELSE
+         #falloVfd[#i] := "DB_IO".VfdFault[#i];
+      END_IF;
+      IF #c >= 1 AND #c <= 16 AND #falloVfd[#i] THEN
+         #falloVfdCinta[#c] := TRUE;
+      END_IF;
+   END_FOR;
+
+   // --- Secuencia automática
+   #fbSecuencia(Emergencia := #emergencia);
+
+   // --- Cintas: de aguas abajo (16) a aguas arriba (1).
+   //     Permiso = la siguiente cinta habilitada de aguas abajo está en marcha.
+   #permiso := TRUE;
+   FOR #i := 16 TO 1 BY -1 DO
+      #fbCinta[#i](I_Start := "DB_IO".CintaStart[#i],
+                   I_Stop := "DB_IO".CintaStop[#i],
+                   I_SensorEntrada := "DB_IO".CintaSensorEntrada[#i],
+                   I_SensorSalida := "DB_IO".CintaSensorSalida[#i],
+                   I_TermicoOK := "DB_IO".CintaTermicoOK[#i] OR #sim,
+                   Permiso := #permiso,
+                   ParoExterno := #emergencia OR #i > #n,
+                   DisparoTemp := #disparoTemp[#i],
+                   FalloVariador := #falloVfdCinta[#i],
+                   Simulacion := #sim,
+                   Datos := "DB_Cintas".Cinta[#i]);
+      "DB_IO".CintaMotor[#i] := #fbCinta[#i].Q_Motor;
+      IF #i <= #n AND "DB_Cintas".Cinta[#i].Habilitada THEN
+         #permiso := "DB_Cintas".Cinta[#i].Running;
+      END_IF;
+   END_FOR;
+
+   // --- Variadores: siguen al motor de su cinta
+   FOR #i := 1 TO 16 DO
+      #c := "DB_IO".VfdCinta[#i];
+      IF #c >= 1 AND #c <= 16 THEN
+         #fbVfd[#i](Run := "DB_IO".CintaMotor[#c],
+                    Fallo := #falloVfd[#i],
+                    Datos := "DB_Variadores".Variador[#i]);
+      ELSE
+         #fbVfd[#i](Run := FALSE,
+                    Fallo := #falloVfd[#i],
+                    Datos := "DB_Variadores".Variador[#i]);
+      END_IF;
+      "DB_IO".VfdRev[#i] := #fbVfd[#i].Q_Rev;
+      "DB_IO".VfdAQ[#i] := #fbVfd[#i].AQ_Setpoint;
+   END_FOR;
+END_FUNCTION_BLOCK
+
+DATA_BLOCK "iDB_Planta"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+"FB_Planta"
+BEGIN
+END_DATA_BLOCK
+
+// ---------------------------------------------------------------------- OB1
+ORGANIZATION_BLOCK "Main"
+TITLE = "Main Program Sweep (Cycle)"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+BEGIN
+   "FC_Entradas"();
+   "iDB_Planta"();
+   "FC_Salidas"();
+END_ORGANIZATION_BLOCK

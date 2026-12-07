@@ -69,14 +69,45 @@ Las direcciones salen de la tabla de variables del proyecto TIA `ControlCintas` 
 
 | Dirección | Señal | Uso en la app |
 |---|---|---|
-| %IW64 a %IW70 | RTD 1 a 4 (SM 1231) | Se muestran en °C. El módulo entrega un INT en décimas de grado (rango estándar); 32767 indica rotura de hilo o rebose |
-| %QW64 a %QW70 | AQ 1 a 4, 4-20 mA (SM 1232) | Se escriben las cuatro juntas con «Aplicar AQ». 0 = 4 mA, 27648 = 20 mA |
+| %IW96 a %IW102 | RTD 1 a 4 (SM 1231) | Se muestran en °C. El módulo entrega un INT en décimas de grado (rango estándar); 32767 indica rotura de hilo o rebose |
+| %QW96 a %QW102 | AQ 1 a 4, 4-20 mA (SM 1232) | Se escriben las cuatro juntas con «Aplicar AQ». 0 = 4 mA, 27648 = 20 mA |
 
 ### Notas
 
+- ⚠ La app actual todavía lee las RTD en %IW64 y escribe las AQ en %QW64, que son las direcciones de las analógicas propias de la CPU, no las de los módulos. Se corrige al adaptar la app al programa SCL.
 - Marcha enciende en el orden Cinta 3, Cinta 2, Cinta 1, con el retardo de la casilla «Tiempo» entre cada una; Parada apaga en el orden inverso. Al dar Marcha se ponen en 0 los tres sensores; la emergencia no se toca.
 - Escribir en entradas (%I) sólo tiene efecto en simulación. En un PLC real la CPU actualiza las entradas en cada ciclo y pisa lo escrito.
 - Con S7netplus, para escribir un bit hay que indicar byte y bit (`WriteBit`). La sobrecarga `Write(área, db, byte, bool)` sin número de bit escribe el byte entero.
+
+## Programa SCL para N cintas (carpeta `PLC/`)
+
+Programa nuevo que reemplaza al OB1 en KOP: cintas, sensores de temperatura y variadores configurables, hasta 16 de cada tipo. Arranca con 3 de cada uno. La app todavía usa DB1; se adapta en las etapas siguientes.
+
+### Importar en TIA Portal
+
+1. Trabajar sobre una copia del proyecto (*Proyecto → Guardar como…*).
+2. *Fuentes externas → Agregar nuevo archivo externo*, en este orden: `01_UDTs.udt`, `02_DBs.db`, `03_FBs.scl`, `04_Planta.scl`. Con cada uno: clic derecho → *Generar bloques desde la fuente*.
+3. Números de DB: `DB_General` = DB10, `DB_Cintas` = DB11, `DB_Temperaturas` = DB12, `DB_Variadores` = DB13.
+4. CPU → *Protección y seguridad → Mecanismos de conexión*: **Permitir acceso PUT/GET**.
+5. Compilar (*Software, compilar todo*).
+
+### Mapa de E/S del programa SCL
+
+| Cinta | Start | Stop | Sensor | Motor y marcha del variador | Sentido del variador | Fallo del variador | Consigna 4-20 mA | RTD |
+|---|---|---|---|---|---|---|---|---|
+| 1 | %I0.0 | %I0.1 | %I0.6 | %Q0.0 | %Q0.3 | %I1.2 | %QW96 | %IW96 |
+| 2 | %I0.2 | %I0.3 | %I0.7 | %Q0.1 | %Q0.4 | %I1.3 | %QW98 | %IW98 |
+| 3 | %I0.4 | %I0.5 | %I1.0 | %Q0.2 | %Q0.5 | %I1.4 | %QW100 | %IW100 |
+
+Emergencia en %I1.1 (1 = emergencia). Libres: %I1.5, %Q0.6, %Q0.7, %Q1.0, %Q1.1, RTD 4 (%IW102) y AQ 4 (%QW102). Las 2 entradas analógicas propias de la CPU ocupan %IW64 a %IW67. Las direcciones físicas están sólo en `FC_Entradas` y `FC_Salidas`.
+
+### Funcionamiento
+
+- **Cinta:** Start (NA) da la orden de marcha y Stop (NA) la quita, con prioridad. Arranca sólo si la cinta de aguas abajo está en marcha. Fallo enclavado por atasco (sensor ocupado más del tiempo configurado), disparo de temperatura o fallo del variador; el rearme lo libera si la causa desapareció. Cuenta piezas con el sensor.
+- **Secuencia:** arranca de la última cinta a la primera y para en el orden inverso, con el retardo configurado. Se aborta con la emergencia.
+- **Temperatura:** °C = valor del módulo / 10. Aviso y disparo con 2 °C de histéresis; la rotura del sensor dispara.
+- **Variador:** marcha con el motor de su cinta, sentido por salida digital y consigna por la AQ. Hay que configurarlo en modo *marcha + sentido*, no *FWD/REV*. El sentido cambia sólo con el variador parado. Sin realimentación analógica, la frecuencia que se muestra es una estimación con la rampa configurada, que tiene que ser igual a la del variador.
+- **Simulación (PLCSIM):** con `SimulacionActiva` los sensores, las temperaturas y los fallos de los variadores salen de los bits `Sim*` de los DB, y los térmicos se dan por buenos.
 
 ## Para cada cinta: 
 Un contacto normally open (NO) ligado al bit de control, que activa la salida del motor (ej. %Q0.0 para cinta 1).
