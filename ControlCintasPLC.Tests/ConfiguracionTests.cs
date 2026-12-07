@@ -47,8 +47,13 @@ namespace ControlCintasPLC.Tests
             var c = Configuracion.Cargar(Ruta);
             Assert.Equal("10.0.0.5", c.Ip);
             Assert.Equal(1500, c.RetardoMs);
-            Assert.Equal(new[] { 1, 2, 3, 4 }, c.SalidasAnalogicas);
             EsLaPlantaPorDefecto(c.Planta);
+
+            // Al guardarlo, el campo que ya no se usa desaparece y lo demás queda.
+            Assert.True(c.Guardar(Ruta));
+            string guardado = File.ReadAllText(Ruta);
+            Assert.DoesNotContain("SalidasAnalogicas", guardado);
+            Assert.Contains("10.0.0.5", guardado);
             Assert.Empty(c.Correcciones);
         }
 
